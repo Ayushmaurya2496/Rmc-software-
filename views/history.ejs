@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f6f7">
+  <title><%= pageTitle %> | Skyland RMC Infra</title>
+  <link rel="stylesheet" href="/challn.css">
+  <link rel="stylesheet" href="/history.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-lockup">
+      <img class="history-logo" src="/logo.png" alt="">
+      <div>
+        <div class="brand-name">SKYLAND RMC INFRA</div>
+        <div class="brand-caption">Dispatch workspace</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="button button-secondary home-link" href="/">Home</a>
+      <a class="button button-primary home-link" href="/issue-challan">New challan</a>
+    </div>
+  </header>
+
+  <main class="history-main">
+    <div class="page-heading">
+      <div><h1><%= pageTitle %></h1><p><%= pageDescription %></p></div>
+    </div>
+
+    <form class="history-filters" method="get" action="/challans">
+      <div class="field"><label for="challanNo">Challan number</label><input id="challanNo" name="challanNo" value="<%= filters.challanNo %>" placeholder="Enter challan number"></div>
+      <div class="field"><label for="customer">Customer</label><input id="customer" name="customer" value="<%= filters.customer %>" placeholder="Enter customer name"></div>
+      <div class="field"><label for="site">Site</label><input id="site" name="site" value="<%= filters.site %>" placeholder="Enter site name"></div>
+      <div class="field"><label for="from">From date</label><input id="from" name="from" type="date" value="<%= filters.from %>"></div>
+      <div class="field"><label for="to">To date</label><input id="to" name="to" type="date" value="<%= filters.to %>"></div>
+      <div class="filter-actions"><button class="button button-primary" type="submit">Search</button><a class="button button-secondary home-link" href="/challans">Clear</a></div>
+    </form>
+
+    <section class="history-card" aria-label="Saved challans">
+      <% if (!challans.length) { %>
+        <div class="history-empty"><h2>No challans found</h2><p>Try changing the filters or start a new challan.</p><a class="button button-primary home-link" href="/issue-challan">Create challan</a></div>
+      <% } else { %>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th>Challan</th><th>Date</th><th>Customer / site</th><th>Order</th><th>Vehicle</th><th>Load (m³)</th><th></th></tr></thead>
+            <tbody>
+              <% challans.forEach(function (record) { %>
+                <tr>
+                  <td class="challan-number"><%= record.data.challanNo %></td>
+                  <td><%= record.data.date.split("-").reverse().join("/") %></td>
+                  <td><strong><%= record.data.customer %></strong><span class="table-subtext"><%= record.data.site %></span></td>
+                  <td><%= record.data.orderRef %></td>
+                  <td><%= record.data.vehicle %></td>
+                  <td><%= Number(record.data.batchQty).toFixed(2) %></td>
+                  <td><a class="table-link" href="/challans/<%= record._id %>">Open challan</a></td>
+                </tr>
+              <% }); %>
+            </tbody>
+          </table>
+        </div>
+      <% } %>
+    </section>
+  </main>
+</body>
+</html>

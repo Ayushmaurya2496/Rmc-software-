@@ -1,0 +1,401 @@
+<%
+const viewCompany = Object.assign({
+  name: "SKYLAND RMC INFRA",
+  officeLine1: "CTS NO. 45/2 & 501, NEAR RAMDEV FLIM CITY,",
+  officeLine2: "MALJIPADA, WESTERN EXPRESS HIGHWAY, THANE - 401208",
+  plantLine1: "MMRDA CONSTRUCTION STAFF QUARTER, NR. BHOOMI",
+  plantLine2: "MART, JANKALYAN NAGAR ROAD, OPP. GALAXY HEIGHTS",
+  plantLine3: "BUILDING, MALAD (W)",
+  logo: "/logo.png"
+}, typeof company !== "undefined" && company && typeof company === "object" ? company : {});
+const viewChallan = Object.assign({
+  customer: "M/S PB CONSTRUCTION COMPANY",
+  date: "",
+  site: "MIDC ANDHERI E",
+  challanNo: "",
+  batchNo: "",
+  orderRef: "",
+  work: "",
+  methodOfPouring: "",
+  bhai: "",
+  actualGrade: "",
+  grade: "RMC M-35 With Pump",
+  vehicle: "MH48CQ3066",
+  slumpPlant: "",
+  driver: "PRAMOD PAL",
+  slumpSite: "",
+  loadingTime: "",
+  cement: "",
+  plantExit: "10:30",
+  minCement: "",
+  siteArrival: "",
+  maxAgg: "",
+  siteExit: "",
+  wcRatio: "",
+  plantReturn: "",
+  temperature: "",
+  pourTime: "",
+  settingTime: "",
+  orderedQty: "",
+  batchQty: "",
+  actualQty: "",
+  cumulativeQty: "",
+  admixtureType: "",
+  admixtureName: "",
+  buyerAddition: "",
+  supplierAddition: "",
+  pourLocation: "",
+  remarks: ""
+}, typeof challan !== "undefined" && challan && typeof challan === "object" ? challan : {});
+%>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7f8">
+  <title>Delivery Challan | <%= viewCompany.name %></title>
+  <link rel="stylesheet" href="/challn.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-lockup">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M5 27V12l6-4v19M13 27V5l7-3v25M22 27V11l5-3v19" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+          <path d="M3 28h26" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-name"><%= viewCompany.name %></div>
+        <div class="brand-caption">Dispatch workspace</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <a class="button button-secondary home-link" href="/">Home</a>
+      <a class="button button-secondary home-link" href="/challans">Preview challans</a>
+      <button class="button button-primary" type="button" id="issueButton">Issue &amp; Print</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="page-heading">
+      <div>
+        <h1>Delivery challan</h1>
+        <p>Enter dispatch details and print a signature-ready challan.</p>
+        <div class="challan-navigation" aria-label="Challan navigation">
+          <button class="button button-secondary" type="button" id="previousChallanButton" aria-label="Previous challan" title="Previous challan" disabled>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Previous
+          </button>
+          <button class="button button-new-challan" type="button" id="newChallanButton">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            New challan
+          </button>
+          <button class="button button-secondary" type="button" id="nextChallanButton" aria-label="Next challan" title="Next challan" disabled>
+            Next
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7.5 4 6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button class="button button-delete" type="button" id="deleteChallanButton" title="Delete the open challan" disabled>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2m2 0-.7 10H6.7L6 6m2.5 3v4m3-4v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Delete
+          </button>
+          <span class="navigation-message" id="navigationMessage" role="status" aria-live="polite" hidden></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <form class="editor" id="challanForm" data-record-id="<%= recordId || '' %>" data-status="<%= status || 'Draft' %>">
+        <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
+        <fieldset class="challan-fields" id="challanFields">
+        <section class="form-card">
+          <div class="section-heading">
+            <span class="section-number">01</span>
+            <div><h2>Customer &amp; document</h2><p>Identify the customer, site, and challan.</p></div>
+          </div>
+          <div class="fields">
+            <div class="field field-wide"><label for="challanNo">Challan number</label><input id="challanNo" name="challanNo" value="<%= viewChallan.challanNo %>" required><small class="field-hint">Generated from the latest saved number when you click New challan.</small></div>
+            <div class="field field-wide"><label for="batchNo">Batch No</label><input id="batchNo" name="batchNo" value="<%= viewChallan.batchNo %>"></div>
+            <div class="field"><label for="customer">Customer / To</label><input id="customer" name="customer" list="customerSuggestions" value="<%= viewChallan.customer %>" required><datalist id="customerSuggestions"></datalist></div>
+            <div class="field"><label for="date">Date</label><input id="date" name="date" type="date" value="<%= viewChallan.date %>" required></div>
+            <div class="field"><label for="site">Site</label><input id="site" name="site" list="siteSuggestions" value="<%= viewChallan.site %>" required><datalist id="siteSuggestions"></datalist></div>
+            <div class="field"><label for="orderRef">Order reference</label><input id="orderRef" name="orderRef" value="<%= viewChallan.orderRef %>"><small class="field-hint">Optional. Use the same reference for all loads against this order to calculate cumulative supply.</small></div>
+            <div class="field field-wide"><label for="work">Name of department / work / work code</label><input id="work" name="work" value="<%= viewChallan.work %>" placeholder="Department, work name, or code"></div>
+          </div>
+        </section>
+
+        <section class="form-card">
+          <div class="section-heading">
+            <span class="section-number">02</span>
+            <div><h2>Concrete &amp; vehicle</h2><p>Mix specification, vehicle, driver, and delivery times.</p></div>
+          </div>
+          <div class="fields">
+            <div class="field field-wide"><label for="actualGrade">Actual Grade</label><input id="actualGrade" name="actualGrade" value="<%= viewChallan.actualGrade %>"></div>
+            <div class="field"><label for="grade">Grade of concrete</label><input id="grade" name="grade" list="gradeSuggestions" value="<%= viewChallan.grade %>" required><datalist id="gradeSuggestions"></datalist></div>
+            <div class="field"><label for="methodOfPouring">Method of Pouring</label><input id="methodOfPouring" name="methodOfPouring" list="pouringMethodSuggestions" value="<%= viewChallan.methodOfPouring %>"><datalist id="pouringMethodSuggestions"><option value="PUMP"><option value="MANUAL"><option value="FF PUMP"><option value="SCC PUMP"><option value="FREE FLOW"><option value="SLURRY"><option value="ES"></datalist></div>
+            <div class="field"><label for="vehicle">Vehicle number</label><input id="vehicle" name="vehicle" value="<%= viewChallan.vehicle %>" required></div>
+            <div class="field"><label for="slumpPlant">Slump at plant</label><input id="slumpPlant" name="slumpPlant" value="<%= viewChallan.slumpPlant %>" placeholder="e.g. 100 mm"></div>
+            <div class="field"><label for="driver">Driver</label><input id="driver" name="driver" value="<%= viewChallan.driver %>" required></div>
+            <div class="field"><label for="bhai">Bhai / Coordinator</label><input id="bhai" name="bhai" value="<%= viewChallan.bhai %>"></div>
+            <div class="field"><label for="slumpSite">Target slump at site</label><input id="slumpSite" name="slumpSite" value="<%= viewChallan.slumpSite %>"></div>
+            <div class="field"><label for="loadingTime">Time of loading</label><input id="loadingTime" name="loadingTime" type="time" value="<%= viewChallan.loadingTime %>"></div>
+            <div class="field"><label for="cement">Type &amp; grade of cement</label><input id="cement" name="cement" value="<%= viewChallan.cement %>"></div>
+            <div class="field"><label for="plantExit">Plant exit time</label><input id="plantExit" name="plantExit" type="time" value="<%= viewChallan.plantExit %>" required></div>
+            <div class="field"><label for="minCement">Minimum cement</label><input id="minCement" name="minCement" value="<%= viewChallan.minCement %>"></div>
+            <div class="field"><label for="siteArrival">Site reaching time</label><input id="siteArrival" name="siteArrival" type="time" value="<%= viewChallan.siteArrival %>"></div>
+            <div class="field"><label for="maxAgg">Maximum size of aggregate</label><input id="maxAgg" name="maxAgg" value="<%= viewChallan.maxAgg %>"></div>
+            <div class="field"><label for="siteExit">Site exit time</label><input id="siteExit" name="siteExit" type="time" value="<%= viewChallan.siteExit %>"></div>
+            <div class="field"><label for="wcRatio">Maximum W/C ratio</label><input id="wcRatio" name="wcRatio" value="<%= viewChallan.wcRatio %>"></div>
+            <div class="field"><label for="plantReturn">Plant reaching time</label><input id="plantReturn" name="plantReturn" type="time" value="<%= viewChallan.plantReturn %>"></div>
+            <div class="field"><label for="temperature">Temperature at site</label><input id="temperature" name="temperature" value="<%= viewChallan.temperature %>"></div>
+            <div class="field"><label for="pourTime">Site pouring time</label><input id="pourTime" name="pourTime" type="time" value="<%= viewChallan.pourTime %>"></div>
+            <div class="field field-wide"><label for="settingTime">Design initial setting time</label><input id="settingTime" name="settingTime" value="<%= viewChallan.settingTime %>"></div>
+          </div>
+        </section>
+
+        <section class="form-card">
+          <div class="section-heading">
+            <span class="section-number">03</span>
+            <div><h2>Supply &amp; site additions</h2><p>Quantities, additions, and pour location.</p></div>
+          </div>
+          <div class="fields">
+            <div class="field"><label for="orderedQty">Total quantity ordered (m³)</label><input id="orderedQty" name="orderedQty" type="number" min="0" step="0.01" value="<%= viewChallan.orderedQty %>" required></div>
+            <div class="field"><label for="batchQty">Quantity in this batch (m³)</label><input id="batchQty" name="batchQty" type="number" min="0" step="0.01" value="<%= viewChallan.batchQty %>" required></div>
+            <div class="field"><label for="cumulativeQty">Cumulative quantity supplied (m³)</label><input id="cumulativeQty" name="cumulativeQty" type="number" min="0" step="0.01" value="<%= viewChallan.cumulativeQty %>" readonly aria-required="true"><small class="field-hint">Required · calculated automatically from this load and prior loads for the optional order reference.</small></div>
+            <div class="field"><label for="admixtureType">Type of admixture used</label><input id="admixtureType" name="admixtureType" value="<%= viewChallan.admixtureType %>"></div>
+            <div class="field"><label for="admixtureName">Name of admixture</label><input id="admixtureName" name="admixtureName" value="<%= viewChallan.admixtureName %>"></div>
+            <div class="field"><label for="buyerAddition">Extra water / admixture added by purchaser</label><input id="buyerAddition" name="buyerAddition" value="<%= viewChallan.buyerAddition %>"></div>
+            <div class="field"><label for="supplierAddition">Extra water / admixture added by supplier</label><input id="supplierAddition" name="supplierAddition" value="<%= viewChallan.supplierAddition %>"></div>
+            <div class="field"><label for="pourLocation">Pour location</label><input id="pourLocation" name="pourLocation" value="<%= viewChallan.pourLocation %>"></div>
+            <div class="field field-wide"><label for="remarks">Remarks</label><textarea id="remarks" name="remarks"><%= viewChallan.remarks %></textarea><div id="remarksSuggestions" class="suggestion-menu" role="listbox" hidden></div></div>
+            <div class="field"><label for="actualQty">Actual Quantity (m³)</label><input id="actualQty" name="actualQty" type="number" min="0" step="0.01" value="<%= viewChallan.actualQty %>"></div>
+          </div>
+        </section>
+        </fieldset>
+
+        <section class="form-card override-panel" id="overridePanel" hidden>
+          <div class="section-heading">
+            <span class="section-number">!</span>
+            <div><h2>Over-order approval</h2><p>This load exceeds the remaining order quantity.</p></div>
+          </div>
+          <div class="fields">
+            <div class="field"><label for="overrideApprovedBy">Approved by</label><input id="overrideApprovedBy" maxlength="120" autocomplete="name"></div>
+            <div class="field"><label for="overrideReason">Approval reason</label><input id="overrideReason" maxlength="500"></div>
+            <div class="field field-wide"><label for="overrideToken">Approval key</label><input id="overrideToken" type="password" autocomplete="off"></div>
+          </div>
+        </section>
+        <div class="form-footer-actions">
+          <button class="button button-save" type="button" id="saveChallanButton" aria-live="polite">
+            <span class="save-spinner" aria-hidden="true"></span>
+            <svg class="save-check" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="save-button-label">Save challan</span>
+          </button>
+          <button class="button button-primary" type="button" id="printButton">
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M6 7V3h8v4M5 14H3V8h14v6h-2M6 12h8v5H6zM14 10h1" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            Save / Print PDF
+          </button>
+          <button class="button button-edit" type="button" id="editChallanButton" hidden>Edit</button>
+        </div>
+      </form>
+
+      <section class="preview-card" aria-label="Live challan preview">
+        <div class="preview-lookup" aria-labelledby="previewLookupTitle">
+          <div class="preview-lookup-title" id="previewLookupTitle">View challan</div>
+          <div class="preview-lookup-grid">
+            <div class="preview-current-batch">
+              <label for="previewBatchNo">Current Batch No</label>
+              <input id="previewBatchNo" type="text" value="<%= viewChallan.batchNo || '' %>" readonly>
+            </div>
+            <form class="preview-search-form" id="previewSearchForm">
+              <div class="preview-search-input">
+                <label for="previewSearchChallanNo">Search by Challan No</label>
+                <input id="previewSearchChallanNo" type="text" maxlength="40" placeholder="Enter challan number">
+              </div>
+              <button class="button button-primary" type="submit" id="previewSearchButton">Search</button>
+              <button class="button button-secondary" type="button" id="restoreCurrentPreviewButton" hidden>Show current</button>
+            </form>
+          </div>
+          <p class="preview-search-message" id="previewSearchMessage" role="status" aria-live="polite"></p>
+        </div>
+        <div class="preview-toolbar">
+          <strong>Print preview</strong>
+          <div class="preview-toolbar-actions">
+            <span>A4 · Portrait</span>
+            <div class="preview-quick-nav" role="group" aria-label="Challan navigation">
+              <button class="button button-secondary" type="button" id="previewPreviousChallanButton" aria-label="Previous challan" title="Previous challan" disabled>
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                Previous
+              </button>
+              <button class="button button-current-challan" type="button" id="previewCurrentChallanButton" aria-label="Show current challan" title="Show current challan">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="6.5" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="2" fill="currentColor"/></svg>
+                Current
+              </button>
+              <button class="button button-secondary" type="button" id="previewNextChallanButton" aria-label="Next challan" title="Next challan" disabled>
+                Next
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7.5 4 6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="paper-wrap">
+          <div class="paper-sheet">
+            <article class="challan" id="previewDocument">
+            <div class="challan-header">
+              <img class="challan-logo" data-company-logo src="<%= viewCompany.logo %>" alt="<%= viewCompany.name %> logo">
+              <div class="company-details">
+                <div class="company-name" data-company-field="name"><%= viewCompany.name %></div>
+                <div class="company-address"><b>Office &amp; Plant Add.:</b> <span data-company-field="officeLine1"><%= viewCompany.officeLine1 %></span></div>
+                <div class="company-address" data-company-field="officeLine2"><%= viewCompany.officeLine2 %></div>
+                <div class="company-address"><b>Plant Add.:</b> <span data-company-field="plantLine1"><%= viewCompany.plantLine1 %></span></div>
+                <div class="company-address" data-company-field="plantLine2"><%= viewCompany.plantLine2 %></div>
+                <div class="company-address" data-company-field="plantLine3"><%= viewCompany.plantLine3 %></div>
+              </div>
+              <div class="challan-title">DELIVERY CHALLAN</div>
+            </div>
+            <div class="customer-block">
+              <div class="identity-grid">
+                <div class="doc-line"><span>To :</span><span class="doc-value emphasis" data-field="customer"></span></div>
+                <div class="doc-line"><span>Date :</span><span class="doc-value" data-field="date"></span></div>
+                <div class="doc-line"><span>Site :</span><span class="doc-value" data-field="site"></span></div>
+                <div class="doc-line"><span>Challan No.:</span><span class="doc-value emphasis" data-field="challanNo"></span></div>
+              </div>
+              <div class="doc-line work-code"><span>Name of Dept / Name of Work / Work Code :</span><span class="doc-value" data-field="work"></span></div>
+            </div>
+            <div class="details-grid top-details">
+              <div class="detail-column">
+                <div class="column-title">CONCRETE DETAILS :</div>
+                <div class="document-rows">
+                  <div class="doc-line"><span>Grade Of Concrete :</span><span class="doc-value" data-field="grade"></span></div>
+                  <div class="doc-line"><span>Slump At Plant :</span><span class="doc-value" data-field="slumpPlant"></span></div>
+                  <div class="doc-line"><span>Target Slump At site :</span><span class="doc-value" data-field="slumpSite"></span></div>
+                  <div class="doc-line"><span>Type &amp;Grade Of Cement :</span><span class="doc-value" data-field="cement"></span></div>
+                  <div class="doc-line"><span>Minimum Cement :</span><span class="doc-value" data-field="minCement"></span></div>
+                  <div class="doc-line"><span>Maximum Size of Agg. :</span><span class="doc-value" data-field="maxAgg"></span></div>
+                  <div class="doc-line"><span>Maximum W/C Ratio :</span><span class="doc-value" data-field="wcRatio"></span></div>
+                  <div class="doc-line"><span>Temp At Site :</span><span class="doc-value" data-field="temperature"></span></div>
+                  <div class="doc-line"><span>Design Initial Setting Time :</span><span class="doc-value" data-field="settingTime"></span></div>
+                </div>
+              </div>
+              <div class="detail-column">
+                <div class="column-title">VEHICLE DETAILS :</div>
+                <div class="document-rows">
+                  <div class="doc-line"><span>Vehicle No :</span><span class="doc-value" data-field="vehicle"></span></div>
+                  <div class="doc-line"><span>Driver :</span><span class="doc-value" data-field="driver"></span></div>
+                  <div class="doc-line"><span>Time of Loading :</span><span class="doc-value" data-field="loadingTime"></span></div>
+                  <div class="doc-line"><span>Plant Exit Time :</span><span class="doc-value" data-field="plantExit"></span></div>
+                  <div class="doc-line"><span>Site Reaching Time :</span><span class="doc-value" data-field="siteArrival"></span></div>
+                  <div class="doc-line"><span>Site Exit Time. :</span><span class="doc-value" data-field="siteExit"></span></div>
+                  <div class="doc-line"><span>Plant Reaching Time :</span><span class="doc-value" data-field="plantReturn"></span></div>
+                  <div class="doc-line"><span>Site Pouring Time :</span><span class="doc-value" data-field="pourTime"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="details-grid supply-details">
+              <div class="detail-column">
+                <div class="column-title">SUPPLY DETAILS :</div>
+                <div class="document-rows">
+                  <div class="doc-line quantity"><span>Total Qty. Ordered :</span><span class="doc-value"><span data-field="orderedQty"></span> m³</span></div>
+                  <div class="doc-line quantity"><span>Qty. In This Batch :</span><span class="doc-value"><span data-field="batchQty"></span> m³</span></div>
+                  <div class="doc-line quantity"><span>Cumulative Qty. Supplied :</span><span class="doc-value"><span data-field="cumulativeQty"></span> m³</span></div>
+                </div>
+              </div>
+              <div class="detail-column">
+                <div class="document-rows">
+                  <div class="doc-line"><span>Type Admixture Used</span><span class="doc-value" data-field="admixtureType"></span></div>
+                  <div class="doc-line"><span>Name Of Admix :</span><span class="doc-value" data-field="admixtureName"></span></div>
+                  <div class="doc-line"><span>Extra Water /Admix Added By purchase:</span><span class="doc-value" data-field="buyerAddition"></span></div>
+                  <div class="doc-line"><span>Extra Water /Admix Added By Supplier:</span><span class="doc-value" data-field="supplierAddition"></span></div>
+                  <div class="doc-line"><span>Pour Location :</span><span class="doc-value" data-field="pourLocation"></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="signature-area">
+              <div class="remarks-line"><b>Remarks :</b><span class="remarks-value" data-field="remarks"></span></div>
+              <div class="receiver-sign">Receiver's Signature</div>
+              <div class="authorized"><span data-company-field="name"><%= viewCompany.name %></span><span>(Authorised Signatory)</span></div>
+            </div>
+            </article>
+          </div>
+        </div>
+        <div class="print-note">To create a PDF, choose <b>Save as PDF</b> in your browser’s print dialog.</div>
+      </section>
+    </div>
+
+    <section class="batch-workspace" aria-labelledby="batchSectionTitle">
+      <div class="section-heading batch-section-heading">
+        <span class="section-number">04</span>
+        <div>
+          <h2 id="batchSectionTitle">Generate batch report</h2>
+          <p>Batch number and dispatch details are linked to the challan currently open above.</p>
+        </div>
+      </div>
+      <form class="editor batch-editor" id="batchForm" data-challan-id="">
+        <p class="form-message" id="batchMessage" role="status" aria-live="polite"></p>
+        <section class="form-card">
+          <div class="section-heading">
+            <span class="section-number">A</span>
+            <div><h3>Batch &amp; recipe details</h3><p>Challan details fill automatically; add plant and recipe information.</p></div>
+          </div>
+          <div class="fields">
+            <div class="field"><label for="batchDate">Batch date</label><input id="batchDate" name="batchDate" type="date" required></div>
+            <div class="field"><label for="batchStartTime">Batch start time</label><input id="batchStartTime" name="batchStartTime" type="time" step="1"></div>
+            <div class="field"><label for="plantSerialNo">Plant serial no.</label><input id="plantSerialNo" name="plantSerialNo" placeholder="e.g. M1.25"></div>
+            <div class="field"><label for="batchEndTime">Batch end time</label><input id="batchEndTime" name="batchEndTime" type="time" step="1"></div>
+            <div class="field"><label for="batcherName">Batcher name</label><input id="batcherName" name="batcherName"></div>
+            <div class="field"><label for="batchReportNo">Batch no.</label><input id="batchReportNo" name="batchNo" readonly></div>
+            <div class="field"><label for="batchCustomer">Customer name</label><input id="batchCustomer" name="customerName" readonly></div>
+            <div class="field"><label for="batchDriver">Truck driver</label><input id="batchDriver" name="truckDriver" readonly></div>
+            <div class="field"><label for="batchSite">Site address</label><input id="batchSite" name="siteAddress" readonly></div>
+            <div class="field"><label for="productionQty">Production quantity (m³)</label><input id="productionQty" name="productionQty" readonly></div>
+            <div class="field"><label for="recipeCode">Recipe code</label><input id="recipeCode" name="recipeCode"></div>
+            <div class="field"><label for="returnedQty">Returned quantity (m³)</label><input id="returnedQty" name="returnedQty" inputmode="decimal"></div>
+            <div class="field"><label for="recipeName">Recipe name</label><input id="recipeName" name="recipeName" required></div>
+            <div class="field"><label for="totalOrderedQty">Total ordered quantity (m³)</label><input id="totalOrderedQty" name="totalOrderedQty" readonly></div>
+            <div class="field"><label for="batchTruckNo">Truck no.</label><input id="batchTruckNo" name="truckNo" readonly></div>
+            <div class="field"><label for="withThisLoad">With this load (m³)</label><input id="withThisLoad" name="withThisLoad" readonly></div>
+            <div class="field"><label for="batchSize">Batch size (m³)</label><input id="batchSize" name="batchSize" inputmode="decimal"></div>
+          </div>
+        </section>
+
+        <section class="form-card">
+          <div class="section-heading">
+            <span class="section-number">B</span>
+            <div><h3>Recipe, target &amp; actual readings</h3><p>Enter the values shown on the plant batch report. Totals are manual; no unverified formula is applied.</p></div>
+          </div>
+          <div class="batch-table-scroll">
+            <table class="batch-entry-table">
+              <thead id="ingredientTableHead"></thead>
+              <tbody id="ingredientTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="form-card">
+          <div class="section-heading">
+            <span class="section-number">C</span>
+            <div><h3>Moisture &amp; component corrections</h3><p>Enter plant readings as shown; values are stored as entered.</p></div>
+          </div>
+          <div class="batch-table-scroll">
+            <table class="batch-correction-table">
+              <thead id="correctionTableHead"></thead>
+              <tbody id="correctionTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="form-footer-actions batch-footer-actions">
+          <button class="button button-save" type="button" id="saveBatchButton">Save batch</button>
+          <button class="button button-primary" type="button" id="printBatchButton">Save / Print batch report</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <article class="challan" id="printDocument" aria-label="Printable delivery challan" style="display:none"></article>
+  <article id="batchPrintDocument" aria-label="Printable batch report" style="display:none"></article>
+
+  <script src="/challan.js" defer></script>
+  <script src="/batch.js" defer></script>
+</body>
+</html>

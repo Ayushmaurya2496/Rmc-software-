@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f6f7">
+  <title>Home | Skyland RMC Infra</title>
+  <link rel="stylesheet" href="/challn.css">
+  <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+  <header class="topbar home-topbar">
+    <a class="home-brand" href="/" aria-label="Skyland RMC Infra home">
+      <img class="home-logo" src="/logo.png" alt="">
+      <span>
+        <span class="brand-name">SKYLAND RMC INFRA</span>
+        <span class="brand-caption">Dispatch workspace</span>
+      </span>
+    </a>
+    <div class="top-actions">
+      <a class="button button-secondary home-nav" href="/challans">Preview challans</a>
+      <a class="button button-secondary home-nav" href="/excel-data">Excel Data</a>
+      <a class="button button-primary home-nav" href="/issue-challan">Issue challan</a>
+    </div>
+  </header>
+
+  <main class="home-main">
+    <section class="home-hero">
+      <div class="hero-copy">
+        <div class="hero-kicker"><span class="hero-dot"></span>RMC DISPATCH PORTAL</div>
+        <h1>Delivery dispatch,<br>made straightforward.</h1>
+        <p>Create a delivery challan with customer, concrete, vehicle and load details, then review and print it in the supplied format.</p>
+      </div>
+
+      <section class="issue-card" aria-labelledby="issue-heading">
+        <div class="issue-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M7 3.75h7l4 4v12.5H7a2 2 0 0 1-2-2v-12.5a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M14 3.75v4h4M8.5 12h7M8.5 15.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="issue-label">QUICK ACTION</div>
+        <h2 id="issue-heading">Issue challan</h2>
+        <p>Enter dispatch details, check the live print preview, and print or save the challan as a PDF.</p>
+        <a class="button button-primary issue-button" href="/issue-challan">
+          Start a challan
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M4 10h11m-4-4 4 4-4 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+        <a class="text-link home-history-link" href="/challans">Preview saved challans <span aria-hidden="true">→</span></a>
+      </section>
+    </section>
+
+    <section class="steps-section" aria-labelledby="steps-heading">
+      <div class="steps-heading">
+        <div>
+          <div class="section-kicker">QUICK WORKFLOW</div>
+          <h2 id="steps-heading">From dispatch details to a printed challan</h2>
+        </div>
+        <a class="text-link" href="/issue-challan">Open challan form <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="steps-grid">
+        <article class="step-card">
+          <span class="step-number">01</span>
+          <h3>Enter the load</h3>
+          <p>Fill in the customer, site, concrete, vehicle and quantity details.</p>
+        </article>
+        <article class="step-card">
+          <span class="step-number">02</span>
+          <h3>Review the preview</h3>
+          <p>Check the challan layout and complete delivery milestones or remarks.</p>
+        </article>
+        <article class="step-card">
+          <span class="step-number">03</span>
+          <h3>Print or save PDF</h3>
+          <p>Use the print action to produce an A4, signature-ready challan.</p>
+        </article>
+      </div>
+    </section>
+
+    <footer class="home-footer">
+      <span>SKYLAND RMC INFRA</span>
+      <span>Delivery challan workspace</span>
+    </footer>
+  </main>
+</body>
+</html>

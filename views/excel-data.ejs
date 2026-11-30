@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f6f7">
+  <title>Excel Data | Skyland RMC Infra</title>
+  <link rel="stylesheet" href="/challn.css">
+  <link rel="stylesheet" href="/excel-data.css">
+  <script src="/excel-data.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand-lockup excel-brand" href="/">
+      <img class="excel-logo" src="/logo.png" alt="">
+      <span>
+        <span class="brand-name">SKYLAND RMC INFRA</span>
+        <span class="brand-caption">Dispatch workspace</span>
+      </span>
+    </a>
+    <div class="top-actions">
+      <a class="button button-secondary excel-nav" href="/">Home</a>
+      <a class="button button-secondary excel-nav" href="/challans">Preview challans</a>
+      <a class="button button-primary excel-nav" href="/issue-challan">New challan</a>
+    </div>
+  </header>
+
+  <main class="excel-main" data-selected-sheet="<%= selectedSheet %>">
+    <div class="excel-heading">
+      <div>
+        <div class="excel-kicker">WORKBOOK RECORDS</div>
+        <h1>Excel Data</h1>
+        <p>View and filter saved monthly sales, GO-12, and loan records. Import or export all saved registers.</p>
+      </div>
+      <label class="sheet-picker" for="sheet-select">
+        <span>Register / month</span>
+        <select id="sheet-select">
+          <% sheets.forEach(function (sheet) { %>
+            <option value="<%= sheet.key %>" <%= sheet.key === selectedSheet ? "selected" : "" %>><%= sheet.label %></option>
+          <% }); %>
+        </select>
+      </label>
+    </div>
+
+    <section class="excel-filterbar" aria-label="Filter workbook data">
+      <label for="period-month">
+        <span>Month</span>
+        <input id="period-month" type="month">
+      </label>
+      <button class="button button-secondary" id="apply-month-filter" type="button">Show month</button>
+      <label for="from-date">
+        <span>From date</span>
+        <input id="from-date" type="date">
+      </label>
+      <label for="to-date">
+        <span>To date</span>
+        <input id="to-date" type="date">
+      </label>
+      <button class="button button-secondary" id="apply-date-filter" type="button">Show dates</button>
+      <button class="button button-secondary" id="clear-filters" type="button">Show all</button>
+    </section>
+
+    <section class="excel-toolbar" aria-label="Sales register tools">
+      <label class="excel-search" for="sales-search">
+        <span>Search visible records</span>
+        <input id="sales-search" type="search" placeholder="Party, challan, vehicle, grade...">
+      </label>
+      <div class="cell-color-tools">
+        <div class="cell-color-picker">
+          <button class="button button-secondary" id="cell-color-toggle" type="button" aria-haspopup="menu" aria-expanded="false" disabled>
+            <span class="cell-color-preview" aria-hidden="true"></span>
+            <span>Cell color</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div class="cell-color-menu" id="cell-color-menu" role="menu" aria-label="Cell fill color" hidden>
+            <button type="button" role="menuitem" data-cell-color="green"><span class="cell-color-swatch cell-color-green" aria-hidden="true"></span>Green</button>
+            <button type="button" role="menuitem" data-cell-color="red"><span class="cell-color-swatch cell-color-red" aria-hidden="true"></span>Red</button>
+            <button type="button" role="menuitem" data-cell-color="yellow"><span class="cell-color-swatch cell-color-yellow" aria-hidden="true"></span>Yellow</button>
+            <button type="button" role="menuitem" data-cell-color="white"><span class="cell-color-swatch cell-color-white" aria-hidden="true"></span>White</button>
+          </div>
+        </div>
+        <button class="button button-primary" id="save-cell-color" type="button" disabled>Save</button>
+      </div>
+      <div id="active-view-label" class="active-view-label">Loading workbook records...</div>
+      <div id="save-status" class="save-status" role="status" aria-live="polite">Loading monthly sales...</div>
+    </section>
+
+    <div class="cell-context-menu" id="cell-context-menu" role="menu" aria-label="Cell actions" hidden>
+      <button type="button" role="menuitem" id="add-cell-comment">Add comment</button>
+      <button type="button" role="menuitem" id="edit-cell-comment" hidden>Edit comment</button>
+      <button type="button" role="menuitem" id="delete-cell-comment" hidden>Delete comment</button>
+    </div>
+    <dialog class="cell-comment-dialog" id="cell-comment-dialog" aria-labelledby="cell-comment-title">
+      <form id="cell-comment-form">
+        <h2 id="cell-comment-title">Add comment</h2>
+        <label for="cell-comment-text">Comment</label>
+        <textarea id="cell-comment-text" maxlength="5000" required></textarea>
+        <div class="cell-comment-actions">
+          <button class="button button-secondary" id="cancel-cell-comment" type="button">Cancel</button>
+          <button class="button button-primary" id="save-cell-comment" type="submit">Save comment</button>
+        </div>
+      </form>
+    </dialog>
+
+    <section class="excel-card" aria-label="Workbook records">
+      <div class="excel-table-scroll">
+        <table class="sales-table">
+          <thead id="sales-head"></thead>
+          <tbody id="sales-body"></tbody>
+        </table>
+      </div>
+      <div class="excel-pager">
+        <span id="row-count">Loading rows...</span>
+        <div class="pager-actions">
+          <button class="button button-secondary" id="previous-page" type="button" disabled>Previous</button>
+          <span id="page-label">Page 1</span>
+          <button class="button button-secondary" id="next-page" type="button" disabled>Next</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="excel-bottom-actions">
+      <button class="button button-secondary" id="add-row" type="button" hidden>Add row</button>
+      <div class="workbook-actions">
+        <input id="import-excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+        <button class="button button-secondary" id="import-excel" type="button">Import Excel</button>
+        <a class="button button-primary" id="export-excel" href="/excel-data/export">Export All Excel</a>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

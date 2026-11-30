@@ -1,0 +1,22 @@
+
+## Technology Stack Used
+
+- **Frontend:** HTML5, CSS3, JavaScript, EJS templates
+- **Backend:** Node.js, Express.js
+- **Database:** MongoDB with Mongoose
+- **Authentication:** Express sessions, bcrypt.js
+- **Machine Learning:** Python, Pandas, Scikit-learn, XGBoost
+- **Model Storage:** Joblib / PKL
+- **AI ECG Image Analysis:** Google Generative AI (Gemini)
+- **Charts:** Chart.js and custom SVG charts
+- **File Handling:** Multer
+- **Reports:** PDFKit
+- **Security:** Helmet, CSRF protection, CORS
+- **Configuration:** dotenv
+
+The project follows a **Node.js + Python hybrid architecture**:
+
+- Node.js/Express runs the web application and API: `server.js`
+- EJS renders the frontend: `views/`
+
+- MongoDB stores users and prediction history.

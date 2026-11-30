@@ -1,0 +1,48 @@
+.history-main { max-width: 1440px; margin: 0 auto; padding: 30px clamp(18px, 4vw, 56px) 48px; }
+.history-logo { width: 42px; height: 48px; object-fit: contain; }
+.history-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(140px, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #fff;
+}
+.history-filters input, .history-filters select {
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid #d6e0e4;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.filter-actions { display: flex; gap: 8px; }
+.history-card { overflow: hidden; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
+.table-scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: 13px 15px; border-bottom: 1px solid #e8edef; font-size: 12px; white-space: nowrap; }
+th { background: #f7f9fa; color: #64737b; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+tbody tr:last-child td { border-bottom: 0; }
+.challan-number { color: var(--brand); font-weight: 800; }
+.table-subtext { display: block; margin-top: 4px; color: var(--muted); font-weight: 400; }
+.table-link { color: var(--brand); font-weight: 700; text-decoration: none; }
+.table-link:hover { text-decoration: underline; }
+.history-empty { padding: 48px 20px; text-align: center; }
+.history-empty h2 { margin: 0 0 7px; font-size: 18px; }
+.history-empty p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+.history-limit { margin: 0; padding: 11px 15px; border-top: 1px solid #e8edef; color: var(--muted); font-size: 11px; }
+
+@media (max-width: 1050px) {
+  .history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .history-main { padding: 24px 14px 36px; }
+  .history-filters { grid-template-columns: 1fr; padding: 14px; }
+  .filter-actions { flex-wrap: wrap; }
+}
