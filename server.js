@@ -14,6 +14,13 @@ const { getNextChallanNumber } = require("./lib/challanNumber");
 const { getCurrentPlantDate } = require("./lib/businessDate");
 const { parseChallanPayload } = require("./lib/challanValidation");
 const { parseBatchPayload } = require("./lib/batchValidation");
+mongoose.connect(process.env.MONGODB_URI)
+    .then(() => {
+        console.log("Atlas Database Connected Successfully");
+    })
+    .catch((error) => {
+        console.error("Database Connection Failed:", error.message);
+    });
 const {
   CELL_FILL_COLORS,
   COLUMNS,
