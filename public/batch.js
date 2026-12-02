@@ -20,10 +20,25 @@
   var message = document.getElementById("batchMessage");
   var saveButton = document.getElementById("saveBatchButton");
   var printButton = document.getElementById("printBatchButton");
+  var batchPreviewDocument = document.getElementById("batchPreviewDocument");
+  var batchPreviewBatchNo = document.getElementById("batchPreviewBatchNo");
+  var batchPreviewSearchForm = document.getElementById("batchPreviewSearchForm");
+  var batchPreviewSearchInput = document.getElementById("batchPreviewSearchBatchNo");
+  var batchPreviewSearchButton = document.getElementById("batchPreviewSearchButton");
+  var batchPreviewSearchMessage = document.getElementById("batchPreviewSearchMessage");
+  var restoreCurrentBatchPreviewButton = document.getElementById("restoreCurrentBatchPreviewButton");
+  var batchPreviewPreviousButton = document.getElementById("batchPreviewPreviousButton");
+  var batchPreviewCurrentButton = document.getElementById("batchPreviewCurrentButton");
+  var batchPreviewNextButton = document.getElementById("batchPreviewNextButton");
+  var batchNavigationMessage = document.getElementById("batchNavigationMessage");
   var printDocument = document.getElementById("batchPrintDocument");
   var mixSuggestions = document.getElementById("mixSuggestions");
   var mixSuggestionsMessage = document.getElementById("mixSuggestionsMessage");
   var batchLoadRequestId = 0;
+  var batchPreviewRequestId = 0;
+  var batchNavigationRequestId = 0;
+  var batchPreviewScheduled = false;
+  var batchPreviewRecord = null;
   function makeCell(tagName, text, className) {
     var cell = document.createElement(tagName);
     if (text !== undefined) cell.textContent = text;
@@ -255,6 +270,7 @@
       if (result.batch) {
         fillPayload(result.batch.data);
         syncFromChallan();
+        renderBatchPreview();
         showMessage("Saved batch report loaded for this challan.", false);
       }
     } catch (error) {
@@ -297,6 +313,7 @@
       });
       var result = await responseJson(response);
       showMessage("Batch report saved for Batch No. " + challanValue("batchNo") + ".", false);
+      refreshBatchNavigation(batchForm.dataset.challanId);
       return true;
     } catch (error) {
       showMessage(error.message, true);
@@ -340,8 +357,26 @@
     return table;
   }
 
-  function buildPrintReport() {
-    printDocument.replaceChildren();
+  function getReportHeaderValue(name, previewRecord) {
+    if (!previewRecord) return batchForm.elements.namedItem(name).value;
+
+    var challan = previewRecord.challan || {};
+    var header = previewRecord.batch.data.header || {};
+    var challanFields = {
+      batchNo: "batchNo",
+      truckDriver: "driver",
+      customerName: "customer",
+      productionQty: "batchQty",
+      siteAddress: "site",
+      totalOrderedQty: "orderedQty",
+      withThisLoad: "batchQty",
+      truckNo: "vehicle"
+    };
+    var challanField = challanFields[name];
+    return challanField ? challan[challanField] || "" : header[name] || "";
+  }
+
+  function buildBatchReport(previewRecord) {
     var report = document.createElement("div");
     report.className = "batch-report";
 
@@ -349,7 +384,13 @@
     reportHeader.className = "batch-report-header";
     var system = document.createElement("div");
     system.className = "batch-system";
-    system.textContent = "Schwing Stetter / MIC 360 Control System";
+    var systemLogo = document.createElement("img");
+    systemLogo.src = "/schewing.png";
+    systemLogo.alt = "Schwing Stetter";
+    system.appendChild(systemLogo);
+    var systemName = document.createElement("span");
+    systemName.textContent = "Schwing Stetter / MIC 360 Control System";
+    system.appendChild(systemName);
     reportHeader.appendChild(system);
     var companyName = document.createElement("h1");
     companyName.textContent = document.querySelector(".brand-name").textContent;
@@ -380,7 +421,7 @@
       ["Truck No.", "truckNo"],
       ["Batch Size", "batchSize"]
     ].forEach(function (entry) {
-      appendIdentity(identity, entry[0], batchForm.elements.namedItem(entry[1]).value);
+      appendIdentity(identity, entry[0], getReportHeaderValue(entry[1], previewRecord));
     });
     report.appendChild(identity);
 
@@ -390,8 +431,16 @@
       names.push("Batch " + (actualIndex + 1));
     }
     names.push("Total Act.", "Total Tar.");
+    var reportIngredients = previewRecord ? previewRecord.batch.data.ingredients : null;
     names.forEach(function (label, rowIndex) {
       var values = ingredientNames.map(function (name, ingredientIndex) {
+        if (reportIngredients) {
+          var ingredient = reportIngredients[ingredientIndex] || {};
+          if (rowIndex === 0) return ingredient.recipe || "";
+          if (rowIndex === 1) return ingredient.target || "";
+          if (rowIndex < 2 + actualRowCount) return ingredient.actuals[rowIndex - 2] || "";
+          return rowIndex === 2 + actualRowCount ? ingredient.totalActual || "" : ingredient.totalTarget || "";
+        }
         var input = batchForm.querySelector(
           "[data-ingredient-index='" + ingredientIndex + "'][data-reading-type='" +
           (rowIndex === 0 ? "recipe" : rowIndex === 1 ? "target" :
@@ -416,10 +465,15 @@
     correctionTitle.textContent = "Moisture Correction & Other Component Correction";
     correctionSection.appendChild(correctionTitle);
     var correctionRows = [];
+    var reportCorrections = previewRecord ? previewRecord.batch.data.corrections : null;
     for (var correctionRow = 0; correctionRow < correctionRowCount; correctionRow += 1) {
       correctionRows.push({
         label: "Reading " + (correctionRow + 1),
         values: correctionNames.map(function (name, correctionIndex) {
+          if (reportCorrections) {
+            var correction = reportCorrections[correctionIndex] || {};
+            return correction.readings[correctionRow] || "";
+          }
           var input = batchForm.querySelector(
             "[data-correction-index='" + correctionIndex + "'][data-row-index='" + correctionRow + "']"
           );
@@ -429,7 +483,129 @@
     }
     correctionSection.appendChild(makePrintTable(["Correction"].concat(correctionNames), correctionRows, true));
     report.appendChild(correctionSection);
-    printDocument.appendChild(report);
+    return report;
+  }
+
+  function renderBatchPreview() {
+    batchPreviewDocument.replaceChildren(buildBatchReport(batchPreviewRecord));
+    batchPreviewBatchNo.value = batchPreviewRecord
+      ? (batchPreviewRecord.challan.batchNo || "")
+      : challanValue("batchNo");
+    restoreCurrentBatchPreviewButton.hidden = !batchPreviewRecord;
+  }
+
+  function setBatchNavigation(previousId, nextId) {
+    batchPreviewPreviousButton.dataset.targetId = previousId || "";
+    batchPreviewPreviousButton.disabled = !previousId;
+    batchPreviewNextButton.dataset.targetId = nextId || "";
+    batchPreviewNextButton.disabled = !nextId;
+  }
+
+  async function refreshBatchNavigation(currentId) {
+    var requestId = ++batchNavigationRequestId;
+    var url = "/api/batches/navigation";
+    if (currentId) url += "?currentId=" + encodeURIComponent(currentId);
+    try {
+      var response = await fetch(url);
+      var result = await responseJson(response);
+      if (requestId !== batchNavigationRequestId) return;
+      setBatchNavigation(result.previousId, result.nextId);
+      batchNavigationMessage.textContent = "";
+      batchNavigationMessage.classList.remove("is-error");
+    } catch (error) {
+      if (requestId !== batchNavigationRequestId) return;
+      setBatchNavigation("", "");
+      batchNavigationMessage.textContent = "Unable to load batch navigation: " + error.message;
+      batchNavigationMessage.classList.add("is-error");
+    }
+  }
+
+  async function searchBatchPreview(event) {
+    event.preventDefault();
+    var batchNo = batchPreviewSearchInput.value.trim();
+    if (!batchNo) {
+      batchPreviewSearchMessage.textContent = "Enter a batch number to search.";
+      batchPreviewSearchMessage.classList.add("is-error");
+      batchPreviewSearchInput.focus();
+      return;
+    }
+
+    var requestId = ++batchPreviewRequestId;
+    batchPreviewSearchButton.disabled = true;
+    batchPreviewSearchMessage.textContent = "Searching…";
+    batchPreviewSearchMessage.classList.remove("is-error");
+    try {
+      var params = new URLSearchParams({ batchNo: batchNo });
+      var response = await fetch("/api/batches/search?" + params.toString());
+      var result = await responseJson(response);
+      if (requestId !== batchPreviewRequestId) return;
+      batchPreviewRecord = result;
+      renderBatchPreview();
+      batchPreviewSearchMessage.textContent =
+        "Showing batch " + (result.challan.batchNo || batchNo) + " in preview only. The form is unchanged.";
+      await refreshBatchNavigation(result.batch.challanId);
+    } catch (error) {
+      if (requestId !== batchPreviewRequestId) return;
+      batchPreviewSearchMessage.textContent = error.message;
+      batchPreviewSearchMessage.classList.add("is-error");
+    } finally {
+      batchPreviewSearchButton.disabled = false;
+    }
+  }
+
+  async function openBatchNeighbor(button) {
+    var challanId = button.dataset.targetId;
+    if (!challanId) return;
+    var requestId = ++batchPreviewRequestId;
+    button.disabled = true;
+    batchNavigationMessage.textContent = "Loading batch report…";
+    batchNavigationMessage.classList.remove("is-error");
+    try {
+      var response = await fetch("/api/batches/" + encodeURIComponent(challanId));
+      var result = await responseJson(response);
+      if (requestId !== batchPreviewRequestId) return;
+      if (!result.batch) throw new Error("No saved batch report was found.");
+      batchPreviewRecord = result;
+      renderBatchPreview();
+      batchPreviewSearchMessage.textContent =
+        "Showing batch " + (result.challan.batchNo || "") + " in preview only. The form is unchanged.";
+      batchPreviewSearchMessage.classList.remove("is-error");
+      await refreshBatchNavigation(result.batch.challanId);
+    } catch (error) {
+      if (requestId !== batchPreviewRequestId) return;
+      batchNavigationMessage.textContent = error.message;
+      batchNavigationMessage.classList.add("is-error");
+    } finally {
+      button.disabled = !button.dataset.targetId;
+    }
+  }
+
+  function showCurrentBatchPreview() {
+    batchPreviewRequestId += 1;
+    batchPreviewRecord = null;
+    batchPreviewSearchMessage.textContent = "";
+    batchPreviewSearchMessage.classList.remove("is-error");
+    renderBatchPreview();
+    refreshBatchNavigation(batchForm.dataset.challanId);
+  }
+
+  function scheduleBatchPreview() {
+    batchPreviewRequestId += 1;
+    if (batchPreviewRecord) {
+      batchPreviewRecord = null;
+      batchPreviewSearchMessage.textContent = "";
+      batchPreviewSearchMessage.classList.remove("is-error");
+    }
+    if (batchPreviewScheduled) return;
+    batchPreviewScheduled = true;
+    window.requestAnimationFrame(function () {
+      batchPreviewScheduled = false;
+      renderBatchPreview();
+    });
+  }
+
+  function buildPrintReport() {
+    printDocument.replaceChildren(buildBatchReport());
   }
 
   async function printBatch() {
@@ -446,6 +622,20 @@
   batchForm.dataset.challanId = challanForm.dataset.recordId || "";
   syncFromChallan();
   updateAvailability();
+  renderBatchPreview();
+  refreshBatchNavigation(batchForm.dataset.challanId);
+
+  batchForm.addEventListener("input", scheduleBatchPreview);
+  batchForm.addEventListener("change", scheduleBatchPreview);
+  batchPreviewSearchForm.addEventListener("submit", searchBatchPreview);
+  batchPreviewCurrentButton.addEventListener("click", showCurrentBatchPreview);
+  restoreCurrentBatchPreviewButton.addEventListener("click", showCurrentBatchPreview);
+  batchPreviewPreviousButton.addEventListener("click", function () {
+    openBatchNeighbor(batchPreviewPreviousButton);
+  });
+  batchPreviewNextButton.addEventListener("click", function () {
+    openBatchNeighbor(batchPreviewNextButton);
+  });
 
   challanForm.addEventListener("input", function (event) {
     if ([
@@ -454,11 +644,13 @@
     ].includes(event.target.name)) {
       syncFromChallan();
       updateAvailability();
+      scheduleBatchPreview();
     }
   });
   challanForm.addEventListener("change", function () {
     syncFromChallan();
     updateAvailability();
+    scheduleBatchPreview();
   });
   new MutationObserver(function () {
     var previousId = batchForm.dataset.challanId;
@@ -466,9 +658,13 @@
     if (previousId && previousId !== batchForm.dataset.challanId) {
       batchLoadRequestId += 1;
       clearBatchReadings();
+      batchPreviewRecord = null;
+      batchPreviewSearchMessage.textContent = "";
     }
     syncFromChallan();
     updateAvailability();
+    scheduleBatchPreview();
+    refreshBatchNavigation(batchForm.dataset.challanId);
     if (batchForm.dataset.challanId && batchForm.dataset.challanId !== previousId) loadBatch();
   }).observe(challanForm, { attributes: true, attributeFilter: ["data-record-id"] });
 

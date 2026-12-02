@@ -226,7 +226,7 @@
     .preview-current-batch, .preview-search-input { min-width: 0; }
     .preview-lookup label { margin-bottom: 5px; font-size: 11px; }
     .preview-lookup input { min-height: 38px; padding: 8px 10px; }
-    #previewBatchNo { border-color: #bfd9ef; background: #eef7ff; }
+    #previewBatchNo, #batchPreviewBatchNo { border-color: #bfd9ef; background: #eef7ff; }
     .preview-search-form { display: flex; min-width: 0; align-items: end; gap: 7px; }
     .preview-search-input { flex: 1; }
     .preview-search-form .button { min-height: 38px; padding: 0 11px; font-size: 12px; }
@@ -357,10 +357,20 @@
     .authorized { display: flex; flex-direction: column; align-items: center; justify-content: end; gap: 25px; margin-bottom: 2px; text-align: center; font-weight: 700; }
     .print-note { padding: 10px 16px; color: var(--muted); font-size: 11px; }
     .batch-workspace { margin-top: 30px; }
+    .batch-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(390px, .92fr);
+      align-items: start;
+      gap: 22px;
+    }
     .batch-section-heading { margin: 0 0 14px; }
     .batch-section-heading h2 { margin: 0; font-size: 19px; }
     .batch-editor { gap: 14px; }
     .batch-editor .form-card { min-width: 0; }
+    .batch-preview-card { position: sticky; top: 16px; min-width: 0; }
+    .batch-preview-wrap { max-height: calc(100vh - 120px); padding: 14px; overflow: auto; background: #edf1f2; }
+    .batch-preview-sheet { width: 720px; min-width: 720px; padding: 8mm; border: 1px solid #222; background: #fff; box-shadow: 0 4px 14px rgb(22 46 58 / 12%); }
+    .batch-preview-sheet .batch-report { font-size: 6pt; }
     .batch-table-scroll { width: 100%; overflow-x: auto; }
     .batch-entry-table, .batch-correction-table {
       width: 100%;
@@ -408,10 +418,23 @@
       font-size: 7pt;
       line-height: 1.15;
     }
-    .batch-report-header { margin-bottom: 5mm; text-align: center; }
+    .batch-report-header { position: relative; margin-bottom: 5mm; text-align: center; }
     .batch-report-header h1 { margin: 0 0 2mm; font-family: Georgia, serif; font-size: 17pt; }
     .batch-report-header h2 { margin: 0; font-family: Georgia, serif; font-size: 11pt; }
-    .batch-report-header .batch-system { position: absolute; top: 0; left: 0; font-weight: 700; }
+    .batch-report-header .batch-system {
+      position: absolute;
+      top: 0;
+      left: 0;
+      display: flex;
+      width: 30mm;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1mm;
+      font-weight: 700;
+      text-align: left;
+    }
+    .batch-report-header .batch-system img { display: block; width: 25mm; height: 13mm; object-fit: contain; object-position: left center; }
+    .batch-report-header .batch-system span { font-size: 5pt; line-height: 1.1; }
     .batch-report-identity {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -439,6 +462,9 @@
     @media (max-width: 980px) {
       .workspace { grid-template-columns: 1fr; }
       .preview-card { position: static; }
+      .batch-layout { grid-template-columns: 1fr; }
+      .batch-preview-card { position: static; }
+      .batch-preview-wrap { max-height: 70vh; }
       .challan { min-width: 0; font-size: clamp(7px, 1.4vw, 10px); }
     }
     @media (max-width: 600px) {

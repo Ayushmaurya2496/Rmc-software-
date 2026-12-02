@@ -1319,15 +1319,81 @@ app.get("/challans/:id", requireDatabase, async (req, res, next) => {
   }
 });
 
+app.get("/api/batches/search", requireDatabase, async (req, res, next) => {
+  try {
+    const batchNo = typeof req.query.batchNo === "string" ? req.query.batchNo.trim() : "";
+    if (!batchNo || batchNo.length > 40) {
+      return res.status(400).json({ error: "Enter a batch number to search." });
+    }
+
+    const matchingChallans = await Challan.find({ "data.batchNo": batchNo }).select("_id").lean();
+    if (!matchingChallans.length) {
+      return res.status(404).json({ error: "No saved challan found with that batch number." });
+    }
+
+    const batch = await Batch.findOne({
+      challanId: { $in: matchingChallans.map(function (challan) { return challan._id; }) }
+    }).sort({ createdAt: -1, _id: -1 }).lean();
+    if (!batch) {
+      return res.status(404).json({ error: "No saved batch report found with that batch number." });
+    }
+
+    const challan = await Challan.findById(batch.challanId).select("data").lean();
+    if (!challan) return res.status(404).json({ error: "The challan for this batch report no longer exists." });
+    return res.json({ batch, challan: challan.data });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/batches/navigation", requireDatabase, async (req, res, next) => {
+  try {
+    const currentId = typeof req.query.currentId === "string" ? req.query.currentId.trim() : "";
+    if (currentId && !mongoose.isValidObjectId(currentId)) {
+      return res.status(400).json({ error: "Invalid challan identifier." });
+    }
+
+    const current = currentId
+      ? await Batch.findOne({ challanId: currentId }).select("_id challanId createdAt").lean()
+      : null;
+    if (!current) {
+      const previous = await Batch.findOne().sort({ createdAt: -1, _id: -1 }).select("challanId").lean();
+      return res.json({ previousId: previous ? String(previous.challanId) : "", nextId: "" });
+    }
+
+    const [previous, nextBatch] = await Promise.all([
+      Batch.findOne({
+        $or: [
+          { createdAt: { $lt: current.createdAt } },
+          { createdAt: current.createdAt, _id: { $lt: current._id } }
+        ]
+      }).sort({ createdAt: -1, _id: -1 }).select("challanId").lean(),
+      Batch.findOne({
+        $or: [
+          { createdAt: { $gt: current.createdAt } },
+          { createdAt: current.createdAt, _id: { $gt: current._id } }
+        ]
+      }).sort({ createdAt: 1, _id: 1 }).select("challanId").lean()
+    ]);
+
+    return res.json({
+      previousId: previous ? String(previous.challanId) : "",
+      nextId: nextBatch ? String(nextBatch.challanId) : ""
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get("/api/batches/:challanId", requireDatabase, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.challanId)) {
       return res.status(400).json({ error: "Invalid challan identifier." });
     }
-    const challan = await Challan.findById(req.params.challanId).select("_id").lean();
+    const challan = await Challan.findById(req.params.challanId).select("_id data").lean();
     if (!challan) return res.status(404).json({ error: "Challan not found." });
     const batch = await Batch.findOne({ challanId: challan._id }).lean();
-    return res.json({ batch });
+    return res.json({ batch, challan: challan.data });
   } catch (error) {
     return next(error);
   }
