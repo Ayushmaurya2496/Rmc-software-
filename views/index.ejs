@@ -350,7 +350,7 @@ const viewChallan = Object.assign({
             <div class="field"><label for="productionQty">Production quantity (m³)</label><input id="productionQty" name="productionQty" readonly></div>
             <div class="field"><label for="recipeCode">Recipe code</label><input id="recipeCode" name="recipeCode"></div>
             <div class="field"><label for="returnedQty">Returned quantity (m³)</label><input id="returnedQty" name="returnedQty" inputmode="decimal"></div>
-            <div class="field"><label for="recipeName">Recipe name</label><input id="recipeName" name="recipeName" required></div>
+            <div class="field"><label for="recipeName">Recipe name</label><input id="recipeName" name="recipeName" list="mixSuggestions" required><datalist id="mixSuggestions"></datalist><small class="field-hint" id="mixSuggestionsMessage" role="status" aria-live="polite"></small></div>
             <div class="field"><label for="totalOrderedQty">Total ordered quantity (m³)</label><input id="totalOrderedQty" name="totalOrderedQty" readonly></div>
             <div class="field"><label for="batchTruckNo">Truck no.</label><input id="batchTruckNo" name="truckNo" readonly></div>
             <div class="field"><label for="withThisLoad">With this load (m³)</label><input id="withThisLoad" name="withThisLoad" readonly></div>

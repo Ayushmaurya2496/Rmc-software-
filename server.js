@@ -7,13 +7,27 @@ const path = require("path");
 
 const Challan = require("./models/Challan");
 const Batch = require("./models/Batch");
+const Grade = require("./models/Grade");
+const SavedOption = require("./models/SavedOption");
+const SavedMix = require("./models/SavedMix");
+const Vehicle = require("./models/Vehicle");
+const VehicleMigration = require("./models/VehicleMigration");
 const SalesMonth = require("./models/SalesMonth");
 const WorkbookArchive = require("./models/WorkbookArchive");
 const company = require("./config/company");
 const { getNextChallanNumber } = require("./lib/challanNumber");
 const { getCurrentPlantDate } = require("./lib/businessDate");
+const { getDailyDispatchSummary } = require("./lib/dailyDispatch");
+const { isSavedOptionType, mergeSavedOptions, parseSavedOptionPayload } = require("./lib/savedOptions");
+const {
+  mergeVehicleDrivers,
+  renameVehicleDriver,
+  removeVehicleDriver
+} = require("./lib/vehicleDrivers");
 const { parseChallanPayload } = require("./lib/challanValidation");
-const { parseBatchPayload } = require("./lib/batchValidation");
+const { INGREDIENTS: BATCH_INGREDIENTS, parseBatchPayload } = require("./lib/batchValidation");
+const { parseSavedMix } = require("./lib/savedMixes");
+const { getColumnValues, mapRowMetadata, queryRegister } = require("./lib/registerQuery");
 mongoose.connect(process.env.MONGODB_URI)
     .then(() => {
         console.log("Atlas Database Connected Successfully");
@@ -46,11 +60,14 @@ const app = express();
 const port = process.env.PORT || 3000;
 const orderIssuanceLocks = new Map();
 let salesWorkbookImportPromise;
+let savedGradeMigrationPromise;
+let vehicleMasterMigrationPromise;
 const salesWorkbookPath = path.join(__dirname, "SALES 2026-2027.xlsx");
 
 app.set("view engine", "ejs");
 app.set("views", path.join(__dirname, "views"));
 app.use(express.urlencoded({ extended: false }));
+app.use("/api/excel-data/query", express.json({ limit: "256kb" }));
 app.use(express.json({ limit: "32kb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -59,6 +76,424 @@ function requireDatabase(req, res, next) {
     return res.status(503).json({ error: "Database is not connected. Check MONGODB_URI and restart the app." });
   }
   return next();
+}
+
+function serializeGrade(grade) {
+  return {
+    id: String(grade._id),
+    value: grade.value,
+    pouringType: grade.pouringType
+  };
+}
+
+async function ensureSavedGradesMigrated() {
+  if (!savedGradeMigrationPromise) {
+    savedGradeMigrationPromise = (async () => {
+      await Grade.init();
+      const oldNameIndex = (await Grade.collection.indexes()).find((index) =>
+        index.unique &&
+        Object.keys(index.key).length === 1 &&
+        index.key.normalizedValue === 1
+      );
+      if (oldNameIndex) {
+        await Grade.collection.dropIndex(oldNameIndex.name);
+      }
+
+      const gradesWithoutNormalizedPouringType = await Grade.find({
+        normalizedPouringType: { $exists: false }
+      }).select("_id pouringType").lean();
+      if (gradesWithoutNormalizedPouringType.length) {
+        await Grade.bulkWrite(gradesWithoutNormalizedPouringType.map((grade) => ({
+          updateOne: {
+            filter: { _id: grade._id },
+            update: {
+              $set: {
+                normalizedPouringType: typeof grade.pouringType === "string"
+                  ? grade.pouringType.trim().toLowerCase()
+                  : ""
+              }
+            }
+          }
+        })));
+      }
+
+      const legacyGrades = await SavedOption.find({ type: "grade" })
+        .select("_id value normalizedValue pouringType")
+        .lean();
+      if (!legacyGrades.length) return;
+
+      const operations = legacyGrades.map((grade) => {
+        const value = typeof grade.value === "string" ? grade.value.trim() : "";
+        if (!value) throw new Error("Cannot migrate a saved Grade without a value.");
+        const normalizedValue = typeof grade.normalizedValue === "string" && grade.normalizedValue.trim()
+          ? grade.normalizedValue.trim().toLowerCase()
+          : value.toLowerCase();
+        const pouringType = typeof grade.pouringType === "string" ? grade.pouringType.trim() : "";
+        const normalizedPouringType = pouringType.toLowerCase();
+        return {
+          updateOne: {
+            filter: { normalizedValue, normalizedPouringType },
+            update: {
+              $setOnInsert: {
+                value,
+                normalizedValue,
+                pouringType,
+                normalizedPouringType
+              }
+            },
+            upsert: true
+          }
+        };
+      });
+
+      await Grade.bulkWrite(operations);
+      await SavedOption.deleteMany({
+        type: "grade",
+        _id: { $in: legacyGrades.map((grade) => grade._id) }
+      });
+    })().catch((error) => {
+      savedGradeMigrationPromise = null;
+      throw error;
+    });
+  }
+  return savedGradeMigrationPromise;
+}
+
+function addVehicleToMigrationMap(vehicles, value, driver) {
+  const cleanValue = typeof value === "string" ? value.trim() : "";
+  if (!cleanValue) return;
+
+  const normalizedValue = cleanValue.toLowerCase();
+  let vehicle = vehicles.get(normalizedValue);
+  if (!vehicle) {
+    vehicle = {
+      value: cleanValue,
+      normalizedValue,
+      defaultDriver: "",
+      drivers: new Map()
+    };
+    vehicles.set(normalizedValue, vehicle);
+  } else {
+    vehicle.value = cleanValue;
+  }
+
+  const mergedDrivers = mergeVehicleDrivers(
+    Array.from(vehicle.drivers.values()),
+    driver,
+    vehicle.defaultDriver
+  );
+  vehicle.drivers = new Map(mergedDrivers.drivers.map((item) => [item.normalizedName, item]));
+  vehicle.defaultDriver = mergedDrivers.defaultDriver;
+}
+
+async function ensureVehicleMasterMigrated() {
+  if (!vehicleMasterMigrationPromise) {
+    vehicleMasterMigrationPromise = (async () => {
+      await Vehicle.init();
+      await VehicleMigration.init();
+      const migrationKey = "vehicle-master-v2";
+      const migrationComplete = await VehicleMigration.exists({ key: migrationKey });
+      const legacyVehicles = await SavedOption.find({ type: "vehicle" })
+        .select("_id value driver")
+        .sort({ createdAt: 1 })
+        .lean();
+      if (migrationComplete && !legacyVehicles.length) return;
+      const currentVehicles = await Vehicle.find()
+        .select("value normalizedValue defaultDriver drivers")
+        .lean();
+      const currentVehicleKeys = new Set(currentVehicles.map((vehicle) =>
+        vehicle.normalizedValue || vehicle.value.trim().toLowerCase()
+      ));
+      const vehicles = new Map();
+
+      legacyVehicles.forEach((vehicle) => {
+        addVehicleToMigrationMap(vehicles, vehicle.value, vehicle.driver);
+      });
+
+      if (!migrationComplete) await ensureSalesWorkbookImported();
+      const [challanDrivers, monthlyVehicles, archiveSheets] = migrationComplete
+        ? [[], [], []]
+        : await Promise.all([
+          Challan.aggregate([
+            {
+              $match: {
+                "data.vehicle": { $type: "string", $ne: "" },
+                "data.driver": { $type: "string", $ne: "" }
+              }
+            },
+            {
+              $project: {
+                value: { $trim: { input: "$data.vehicle" } },
+                driver: { $trim: { input: "$data.driver" } },
+                normalizedValue: { $toLower: { $trim: { input: "$data.vehicle" } } },
+                normalizedDriver: { $toLower: { $trim: { input: "$data.driver" } } },
+                updatedAt: 1
+              }
+            },
+            { $match: { value: { $ne: "" }, driver: { $ne: "" } } },
+            { $sort: { updatedAt: 1 } },
+            {
+              $group: {
+                _id: {
+                  normalizedValue: "$normalizedValue",
+                  normalizedDriver: "$normalizedDriver"
+                },
+                value: { $last: "$value" },
+                driver: { $last: "$driver" },
+                lastUsedAt: { $last: "$updatedAt" }
+              }
+            },
+            { $sort: { lastUsedAt: 1 } }
+          ]),
+          SalesMonth.aggregate([
+            { $unwind: "$rows" },
+            {
+              $project: {
+                value: {
+                  $convert: {
+                    input: { $arrayElemAt: ["$rows", 5] },
+                    to: "string",
+                    onError: "",
+                    onNull: ""
+                  }
+                }
+              }
+            },
+            { $project: { value: { $trim: { input: "$value" } } } },
+            { $match: { value: { $ne: "" } } },
+            { $group: { _id: { $toLower: "$value" }, value: { $first: "$value" } } },
+            { $sort: { value: 1 } }
+          ]),
+          WorkbookArchive.find().select("sheetKey columns").lean()
+        ]);
+
+      challanDrivers.forEach((record) => {
+        if (!currentVehicleKeys.has(record._id.normalizedValue)) {
+          addVehicleToMigrationMap(vehicles, record.value, record.driver);
+        }
+      });
+      monthlyVehicles.forEach((record) => {
+        if (!currentVehicleKeys.has(record._id)) {
+          addVehicleToMigrationMap(vehicles, record.value, "");
+        }
+      });
+
+      const vehicleHeaders = ["VEHICLE NO.", "VEHICLE NO", "VEHICLE NUMBER", "VEHICLE"];
+      const archivedVehicles = await Promise.all(archiveSheets.map(async (sheet) => {
+        const columnIndex = sheet.columns.findIndex((column) =>
+          vehicleHeaders.includes(String(column).trim().toUpperCase())
+        );
+        if (columnIndex < 0) return [];
+        const archiveCell = { $arrayElemAt: ["$rows.cells", columnIndex] };
+        return WorkbookArchive.aggregate([
+          { $match: { sheetKey: sheet.sheetKey } },
+          { $unwind: "$rows" },
+          {
+            $project: {
+              value: {
+                $convert: {
+                  input: archiveCell,
+                  to: "string",
+                  onError: "",
+                  onNull: ""
+                }
+              }
+            }
+          },
+          { $project: { value: { $trim: { input: "$value" } } } },
+          { $match: { value: { $ne: "" } } },
+          { $group: { _id: { $toLower: "$value" }, value: { $first: "$value" } } },
+          { $sort: { value: 1 } }
+        ]);
+      }));
+      archivedVehicles.flat().forEach((record) => {
+        if (!currentVehicleKeys.has(record._id)) {
+          addVehicleToMigrationMap(vehicles, record.value, "");
+        }
+      });
+
+      currentVehicles.forEach((vehicle) => {
+        addVehicleToMigrationMap(vehicles, vehicle.value, "");
+        (vehicle.drivers || []).forEach((driver) => {
+          addVehicleToMigrationMap(vehicles, vehicle.value, driver.name);
+        });
+        const existing = vehicles.get(vehicle.normalizedValue || vehicle.value.trim().toLowerCase());
+        if (existing) existing.defaultDriver = vehicle.defaultDriver || "";
+      });
+
+      const records = Array.from(vehicles.values());
+      if (records.length) {
+        await Vehicle.bulkWrite(records.map((vehicle) => {
+          const update = {
+            $set: { value: vehicle.value },
+            $setOnInsert: {
+              normalizedValue: vehicle.normalizedValue,
+              defaultDriver: ""
+            }
+          };
+          if (vehicle.defaultDriver) update.$set.defaultDriver = vehicle.defaultDriver;
+          const drivers = Array.from(vehicle.drivers.values());
+          if (drivers.length) {
+            update.$addToSet = { drivers: { $each: drivers } };
+          } else {
+            update.$setOnInsert.drivers = [];
+          }
+          return {
+            updateOne: {
+              filter: { normalizedValue: vehicle.normalizedValue },
+              update,
+              upsert: true
+            }
+          };
+        }), { ordered: false });
+      }
+
+      if (legacyVehicles.length) {
+        await SavedOption.deleteMany({
+          type: "vehicle",
+          _id: { $in: legacyVehicles.map((vehicle) => vehicle._id) }
+        });
+      }
+      await VehicleMigration.updateOne(
+        { key: migrationKey },
+        { $setOnInsert: { key: migrationKey, completedAt: new Date() } },
+        { upsert: true }
+      );
+    })().catch((error) => {
+      vehicleMasterMigrationPromise = null;
+      throw error;
+    });
+  }
+  return vehicleMasterMigrationPromise;
+}
+
+function serializeVehicle(vehicle) {
+  const mergedDrivers = mergeVehicleDrivers(vehicle.drivers, "", vehicle.defaultDriver);
+  return {
+    id: String(vehicle._id),
+    value: vehicle.value,
+    defaultDriver: mergedDrivers.defaultDriver,
+    drivers: mergedDrivers.drivers.map((driver) => driver.name)
+  };
+}
+
+async function saveVehicleAssociation(value, driver) {
+  const cleanValue = typeof value === "string" ? value.trim() : "";
+  if (!cleanValue) {
+    const error = new Error("Enter a vehicle number.");
+    error.statusCode = 400;
+    throw error;
+  }
+  const normalizedValue = cleanValue.toLowerCase();
+  const cleanDriver = typeof driver === "string" ? driver.trim() : "";
+  const normalizedDriver = cleanDriver.toLowerCase();
+
+  await ensureVehicleMasterMigrated();
+  const update = { $set: { value: cleanValue }, $setOnInsert: { normalizedValue } };
+  if (cleanDriver) update.$set.defaultDriver = cleanDriver;
+
+  let vehicle;
+  try {
+    vehicle = await Vehicle.findOneAndUpdate({ normalizedValue }, update, {
+      new: true,
+      upsert: true,
+      runValidators: true,
+      setDefaultsOnInsert: true
+    });
+  } catch (error) {
+    if (error.code !== 11000) throw error;
+    vehicle = await Vehicle.findOneAndUpdate({ normalizedValue }, {
+      $set: cleanDriver
+        ? { value: cleanValue, defaultDriver: cleanDriver }
+        : { value: cleanValue }
+    }, { new: true, runValidators: true });
+  }
+
+  if (!vehicle) throw new Error("The vehicle could not be saved.");
+  if (cleanDriver) {
+    await Vehicle.updateOne(
+      { _id: vehicle._id, "drivers.normalizedName": { $ne: normalizedDriver } },
+      { $push: { drivers: { name: cleanDriver, normalizedName: normalizedDriver } } }
+    );
+    vehicle = await Vehicle.findById(vehicle._id);
+  }
+  return vehicle;
+}
+
+async function listSavedGrades() {
+  await ensureSavedGradesMigrated();
+  const grades = await Grade.find()
+    .select("value pouringType")
+    .sort({ value: 1, normalizedPouringType: 1 })
+    .lean();
+  return grades.map(serializeGrade);
+}
+
+async function createGradeRecord(req, res) {
+  try {
+    if (!req.body || req.body.type !== "grade") {
+      return res.status(400).json({ error: "Grade data is required." });
+    }
+    const optionData = parseSavedOptionPayload(req.body);
+    await ensureSavedGradesMigrated();
+    const grade = await Grade.create({
+      value: optionData.value,
+      normalizedValue: optionData.normalizedValue,
+      pouringType: optionData.pouringType,
+      normalizedPouringType: optionData.pouringType.toLowerCase()
+    });
+    return res.status(201).json({ option: serializeGrade(grade) });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: "That Grade already exists." });
+    }
+    return sendApiError(res, error);
+  }
+}
+
+async function updateGradeRecord(req, res) {
+  try {
+    if (!req.body || req.body.type !== "grade") {
+      return res.status(400).json({ error: "Only Grade values can be edited here." });
+    }
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Grade." });
+    }
+
+    const optionData = parseSavedOptionPayload(req.body);
+    await ensureSavedGradesMigrated();
+    const grade = await Grade.findById(req.params.id);
+    if (!grade) {
+      return res.status(404).json({ error: "Saved Grade was not found." });
+    }
+    grade.value = optionData.value;
+    grade.normalizedValue = optionData.normalizedValue;
+    grade.pouringType = optionData.pouringType;
+    grade.normalizedPouringType = optionData.pouringType.toLowerCase();
+    await grade.save();
+    return res.json({ option: serializeGrade(grade) });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: "That Grade already exists." });
+    }
+    return sendApiError(res, error);
+  }
+}
+
+async function deleteGradeRecord(req, res) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Grade." });
+    }
+    await ensureSavedGradesMigrated();
+    const grade = await Grade.findByIdAndDelete(req.params.id);
+    if (!grade) {
+      return res.status(404).json({ error: "Saved Grade was not found." });
+    }
+    return res.json({ deleted: true });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
 }
 
 function getSnapshot(record) {
@@ -132,8 +567,23 @@ function sendApiError(res, error) {
   return res.status(500).json({ error: "Unable to complete the challan request. Please try again." });
 }
 
-app.get("/", (req, res) => {
-  res.render("home");
+app.get("/", async (req, res, next) => {
+  const todayDate = getCurrentPlantDate();
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).render("home", { todayDate, todayDispatch: null });
+  }
+  try {
+    const todayDispatch = await getDailyDispatchSummary(Challan, todayDate);
+    return res.render("home", { todayDate, todayDispatch });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/save", requireDatabase, (req, res) => {
+  const type = typeof req.query.type === "string" ? req.query.type : "grade";
+  if (!isSavedOptionType(type)) return res.status(400).send("Choose Grade, Mix, or Vehicle.");
+  return res.render("save", { activeType: type, mixMaterials: BATCH_INGREDIENTS });
 });
 
 app.get("/issue-challan", requireDatabase, async (req, res, next) => {
@@ -251,11 +701,22 @@ async function getWorkbookRegister(sheetKey, dateRange) {
       const rowsWithIndexes = dateRange.active
         ? filterRowsByDateRangeWithIndexes(month.rows, 0, dateRange.from, dateRange.to)
         : month.rows.map((cells, index) => ({ cells, index }));
-      return rowsWithIndexes.map((entry) => ({
+      const rowIndexes = rowsWithIndexes.map((entry) => entry.index);
+      const cellColors = mapRowMetadata(
+        month.cellColors,
+        rowIndexes,
+        (color) => Object.prototype.hasOwnProperty.call(CELL_FILL_COLORS, color)
+      );
+      const cellComments = mapRowMetadata(
+        month.cellComments,
+        rowIndexes,
+        (comment) => typeof comment === "string" && comment.trim()
+      );
+      return rowsWithIndexes.map((entry, index) => ({
         ...entry,
         sheetKey: month.sheetKey,
-        cellColors: month.cellColors,
-        cellComments: month.cellComments
+        cellColors: cellColors[index],
+        cellComments: cellComments[index]
       }));
     });
     return {
@@ -263,8 +724,8 @@ async function getWorkbookRegister(sheetKey, dateRange) {
       columns: COLUMNS,
       rows: entries.map((entry) => entry.cells),
       rowRefs: entries.map((entry) => ({ sheetKey: entry.sheetKey, rowIndex: entry.index })),
-      cellColors: entries.map((entry) => getCellColorsForRow(entry.cellColors, entry.index)),
-      cellComments: entries.map((entry) => getCellCommentsForRow(entry.cellComments, entry.index)),
+      cellColors: entries.map((entry) => entry.cellColors),
+      cellComments: entries.map((entry) => entry.cellComments),
       editable: false
     };
   }
@@ -276,13 +737,22 @@ async function getWorkbookRegister(sheetKey, dateRange) {
     const entries = dateRange.active
       ? filterRowsByDateRangeWithIndexes(month.rows, 0, dateRange.from, dateRange.to)
       : month.rows.map((cells, index) => ({ cells, index }));
+    const rowIndexes = entries.map((entry) => entry.index);
     return {
       sheet: { key: month.sheetKey, label: month.label },
       columns: COLUMNS,
       rows: entries.map((entry) => entry.cells),
       rowRefs: entries.map((entry) => ({ sheetKey: month.sheetKey, rowIndex: entry.index })),
-      cellColors: entries.map((entry) => getCellColorsForRow(month.cellColors, entry.index)),
-      cellComments: entries.map((entry) => getCellCommentsForRow(month.cellComments, entry.index)),
+      cellColors: mapRowMetadata(
+        month.cellColors,
+        rowIndexes,
+        (color) => Object.prototype.hasOwnProperty.call(CELL_FILL_COLORS, color)
+      ),
+      cellComments: mapRowMetadata(
+        month.cellComments,
+        rowIndexes,
+        (comment) => typeof comment === "string" && comment.trim()
+      ),
       editable: !dateRange.active
     };
   }
@@ -290,13 +760,22 @@ async function getWorkbookRegister(sheetKey, dateRange) {
   const archive = await WorkbookArchive.findOne({ sheetKey }).lean();
   if (!archive) return null;
   const entries = filterArchivedRowsByDateRangeWithIndexes(archive.rows, dateRange.from, dateRange.to);
+  const rowIndexes = entries.map((entry) => entry.index);
   return {
     sheet: { key: archive.sheetKey, label: archive.label },
     columns: archive.columns,
     rows: entries.map((entry) => entry.cells),
     rowRefs: entries.map((entry) => ({ sheetKey: archive.sheetKey, rowIndex: entry.index })),
-    cellColors: entries.map((entry) => getCellColorsForRow(archive.cellColors, entry.index)),
-    cellComments: entries.map((entry) => getCellCommentsForRow(archive.cellComments, entry.index)),
+    cellColors: mapRowMetadata(
+      archive.cellColors,
+      rowIndexes,
+      (color) => Object.prototype.hasOwnProperty.call(CELL_FILL_COLORS, color)
+    ),
+    cellComments: mapRowMetadata(
+      archive.cellComments,
+      rowIndexes,
+      (comment) => typeof comment === "string" && comment.trim()
+    ),
     editable: false
   };
 }
@@ -448,6 +927,58 @@ app.get("/api/excel-data", requireDatabase, async (req, res, next) => {
       ...register,
       month: register.sheet,
       dateRange: { from: dateRange.from, to: dateRange.to }
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/excel-data/query", requireDatabase, async (req, res, next) => {
+  try {
+    await ensureSalesWorkbookImported();
+    const body = req.body || {};
+    const sheetKey = typeof body.sheet === "string" ? body.sheet : "";
+    if (!sheetKey) return res.status(400).json({ error: "Select a workbook register." });
+    const page = Number(body.page);
+    if (!Number.isSafeInteger(page) || page < 0) {
+      return res.status(400).json({ error: "Enter a valid workbook page." });
+    }
+    if (typeof body.search !== "undefined" &&
+      (typeof body.search !== "string" || body.search.length > 500)) {
+      return res.status(400).json({ error: "Search text must be 500 characters or fewer." });
+    }
+    const dateRange = parseDateRange(body);
+    if (dateRange.error) return res.status(400).json({ error: dateRange.error });
+
+    const register = await getWorkbookRegister(sheetKey, dateRange);
+    if (!register) return res.status(404).json({ error: "That workbook register is not available." });
+    return res.json({
+      ...queryRegister(register, {
+        page,
+        search: body.search || "",
+        filters: body.filters || []
+      }),
+      month: register.sheet,
+      dateRange: { from: dateRange.from, to: dateRange.to }
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/excel-data/column-values", requireDatabase, async (req, res, next) => {
+  try {
+    await ensureSalesWorkbookImported();
+    const sheetKey = typeof req.query.sheet === "string" ? req.query.sheet : "";
+    if (!sheetKey) return res.status(400).json({ error: "Select a workbook register." });
+    const dateRange = parseDateRange(req.query);
+    if (dateRange.error) return res.status(400).json({ error: dateRange.error });
+    const columnIndex = Number(req.query.columnIndex);
+    const register = await getWorkbookRegister(sheetKey, dateRange);
+    if (!register) return res.status(404).json({ error: "That workbook register is not available." });
+    return res.json({
+      values: getColumnValues(register, columnIndex),
+      columnIndex
     });
   } catch (error) {
     return next(error);
@@ -909,6 +1440,9 @@ app.get("/api/challans/suggestions", requireDatabase, async (req, res, next) => 
     await ensureSalesWorkbookImported();
     const searchPattern = `${field === "grade" ? "" : "^"}${escapedRegex(query)}`;
     const prefix = new RegExp(searchPattern, "i");
+    const vehicleValue = field === "driver" && typeof req.query.vehicle === "string"
+      ? req.query.vehicle.trim().slice(0, 40)
+      : "";
     const monthlyColumn = { customer: 3, site: 4, grade: 6, methodOfPouring: 11 }[field];
     const archiveHeaders = {
       customer: ["PARTY NAME", "CUSTOMER", "CUSTOMER NAME"],
@@ -918,10 +1452,15 @@ app.get("/api/challans/suggestions", requireDatabase, async (req, res, next) => 
     }[field];
     const monthlyCell = Number.isInteger(monthlyColumn) ? { $arrayElemAt: ["$rows", monthlyColumn] } : null;
     const limitStages = field === "grade" ? [] : [{ $limit: 10 }];
+    const savedOptionType = field === "grade" || field === "vehicle" ? field : "";
+    const challanMatch = { [fieldPath]: prefix };
+    if (vehicleValue) {
+      challanMatch["data.vehicle"] = new RegExp(`^${escapedRegex(vehicleValue)}$`, "i");
+    }
 
-    const [challanMatches, monthlyMatches, archiveSheets] = await Promise.all([
-      Challan.aggregate([
-        { $match: { [fieldPath]: prefix } },
+    const [challanMatches, monthlyMatches, archiveSheets, savedOptionMatches, associatedVehicle] = await Promise.all([
+      field === "vehicle" || (field === "driver" && vehicleValue) ? [] : Challan.aggregate([
+        { $match: challanMatch },
         { $group: { _id: "$" + fieldPath, lastUsed: { $max: "$updatedAt" } } },
         { $sort: { lastUsed: -1, _id: 1 } },
         ...limitStages
@@ -943,7 +1482,23 @@ app.get("/api/challans/suggestions", requireDatabase, async (req, res, next) => 
           { $sort: { _id: 1 } },
           ...limitStages
         ]) : [],
-      archiveHeaders ? WorkbookArchive.find().select("sheetKey columns").lean() : []
+        archiveHeaders ? WorkbookArchive.find().select("sheetKey columns").lean() : [],
+        savedOptionType === "grade"
+          ? ensureSavedGradesMigrated().then(() =>
+            Grade.find({ value: prefix }).select("value").lean()
+          )
+          : savedOptionType === "vehicle"
+            ? ensureVehicleMasterMigrated().then(() =>
+              Vehicle.find({ value: prefix }).select("value").lean()
+            )
+          : savedOptionType
+            ? SavedOption.find({ type: savedOptionType, value: prefix }).select("value").lean()
+          : Promise.resolve([]),
+        vehicleValue
+          ? ensureVehicleMasterMigrated().then(() =>
+            Vehicle.findOne({ normalizedValue: vehicleValue.toLowerCase() }).select("drivers").lean()
+          )
+          : Promise.resolve(null)
     ]);
 
     const archiveMatches = await Promise.all(archiveSheets.map(async (sheet) => {
@@ -976,6 +1531,14 @@ app.get("/api/challans/suggestions", requireDatabase, async (req, res, next) => 
     [challanMatches, monthlyMatches, ...archiveMatches].flat().forEach((match) => {
       if (typeof match._id === "string") suggestions.add(match._id);
     });
+    savedOptionMatches.forEach((option) => suggestions.add(option.value));
+    if (associatedVehicle && Array.isArray(associatedVehicle.drivers)) {
+      associatedVehicle.drivers.forEach((driver) => {
+        if (typeof driver.name === "string" && prefix.test(driver.name)) {
+          suggestions.add(driver.name);
+        }
+      });
+    }
 
     const matchingSuggestions = Array.from(suggestions);
     if (field === "grade") {
@@ -986,6 +1549,421 @@ app.get("/api/challans/suggestions", requireDatabase, async (req, res, next) => 
     return next(error);
   }
 });
+
+app.get("/api/saved-options", requireDatabase, async (req, res, next) => {
+  try {
+    const type = typeof req.query.type === "string" ? req.query.type : "";
+    if (!isSavedOptionType(type)) {
+      return res.status(400).json({ error: "Choose Grade, Mix, or Vehicle." });
+    }
+    if (type === "grade") {
+      return res.json({ options: await listSavedGrades() });
+    }
+
+    const savedOptions = await SavedOption.find({ type })
+      .select(type === "mix" ? "value pouringType" : "value pouringType driver")
+      .sort({ value: 1 })
+      .lean();
+    let historicalOptions;
+
+    if (type === "vehicle") {
+      await ensureSalesWorkbookImported();
+      const field = `data.${type}`;
+      const columnIndex = type === "grade" ? 6 : 5;
+      const archiveHeaders = type === "grade"
+        ? ["CHALLAN GRADE", "GRADE OF CONCRETE", "GRADE"]
+        : ["VEHICLE NO.", "VEHICLE NO", "VEHICLE NUMBER", "VEHICLE"];
+      const archivePouringHeaders = ["METHOD OF POURING", "POURING TYPE", "POURING METHOD"];
+      const challanProjection = type === "grade"
+        ? `${field} data.methodOfPouring`
+        : `${field} data.driver`;
+      const [records, monthlyMatches, archiveSheets] = await Promise.all([
+        Challan.find({ [field]: { $type: "string", $ne: "" } })
+          .select(challanProjection)
+          .sort({ updatedAt: -1 })
+          .lean(),
+        SalesMonth.aggregate([
+          { $unwind: "$rows" },
+          {
+            $project: {
+              value: {
+                $convert: {
+                  input: { $arrayElemAt: ["$rows", columnIndex] },
+                  to: "string",
+                  onError: "",
+                  onNull: ""
+                }
+              },
+              pouringType: type === "grade" ? {
+                $convert: {
+                  input: { $arrayElemAt: ["$rows", 11] },
+                  to: "string",
+                  onError: "",
+                  onNull: ""
+                }
+              } : ""
+            }
+          },
+          {
+            $project: {
+              value: { $trim: { input: "$value" } },
+              pouringType: { $trim: { input: "$pouringType" } }
+            }
+          },
+          { $match: { value: { $ne: "" } } },
+          { $group: { _id: { value: "$value", pouringType: "$pouringType" } } },
+          { $sort: { "_id.value": 1, "_id.pouringType": 1 } }
+        ]),
+        WorkbookArchive.find().select("sheetKey columns").lean()
+      ]);
+      const archiveMatches = await Promise.all(archiveSheets.map(async (sheet) => {
+        const archiveColumnIndex = sheet.columns.findIndex((column) =>
+          archiveHeaders.includes(String(column).trim().toUpperCase())
+        );
+        if (archiveColumnIndex < 0) return [];
+        const archivePouringIndex = type === "grade"
+          ? sheet.columns.findIndex((column) =>
+            archivePouringHeaders.includes(String(column).trim().toUpperCase())
+          )
+          : -1;
+        const archiveCell = { $arrayElemAt: ["$rows.cells", archiveColumnIndex] };
+        const archivePouringCell = archivePouringIndex >= 0
+          ? { $arrayElemAt: ["$rows.cells", archivePouringIndex] }
+          : "";
+        return WorkbookArchive.aggregate([
+          { $match: { sheetKey: sheet.sheetKey } },
+          { $unwind: "$rows" },
+          {
+            $project: {
+              value: {
+                $convert: {
+                  input: archiveCell,
+                  to: "string",
+                  onError: "",
+                  onNull: ""
+                }
+              },
+              pouringType: archivePouringIndex >= 0 ? {
+                $convert: {
+                  input: archivePouringCell,
+                  to: "string",
+                  onError: "",
+                  onNull: ""
+                }
+              } : ""
+            }
+          },
+          {
+            $project: {
+              value: { $trim: { input: "$value" } },
+              pouringType: { $trim: { input: "$pouringType" } }
+            }
+          },
+          { $match: { value: { $ne: "" } } },
+          { $group: { _id: { value: "$value", pouringType: "$pouringType" } } },
+          { $sort: { "_id.value": 1, "_id.pouringType": 1 } }
+        ]);
+      }));
+      historicalOptions = records.map((record) => ({
+        value: record.data[type],
+        pouringType: type === "grade" ? record.data.methodOfPouring : "",
+        driver: type === "grade" ? "" : record.data.driver
+      })).concat(
+        monthlyMatches.map((match) => ({
+          value: match._id.value,
+          pouringType: match._id.pouringType,
+          driver: ""
+        })),
+        archiveMatches.flat().map((match) => ({
+          value: match._id.value,
+          pouringType: match._id.pouringType,
+          driver: ""
+        }))
+      );
+    } else {
+      const [batches, savedMixes] = await Promise.all([
+        Batch.find({ "data.header.recipeName": { $type: "string", $ne: "" } })
+          .select("data.header.recipeName")
+          .sort({ updatedAt: -1 })
+          .lean(),
+        SavedMix.find().select("mixName").sort({ mixName: 1 }).lean()
+      ]);
+      historicalOptions = batches.map((batch) => ({
+        value: batch.data.header.recipeName,
+        pouringType: "",
+        driver: ""
+      })).concat(savedMixes.map((mix) => ({
+        value: mix.mixName,
+        pouringType: "",
+        driver: ""
+      })));
+    }
+
+    const options = mergeSavedOptions(savedOptions, historicalOptions);
+    if (type === "mix") options.forEach((option) => { option.driver = ""; });
+    return res.json({
+      options
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/saved-mixes", requireDatabase, async (req, res, next) => {
+  try {
+    const skip = req.query.skip === undefined ? 0 : Number(req.query.skip);
+    const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    if (!Number.isSafeInteger(skip) || skip < 0 || skip > 10000000) {
+      return res.status(400).json({ error: "The saved Mix page offset is invalid." });
+    }
+    if (typeof req.query.search !== "undefined" &&
+      (typeof req.query.search !== "string" || search.length > 120)) {
+      return res.status(400).json({ error: "The saved Mix search must be 120 characters or fewer." });
+    }
+
+    const filter = {};
+    if (search) {
+      const expression = new RegExp(escapedRegex(search), "i");
+      filter.$or = [
+        { mixName: expression },
+        { party: expression },
+        { address: expression }
+      ];
+    }
+    const pageSize = 30;
+    const records = await SavedMix.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(pageSize + 1)
+      .lean();
+    const hasMore = records.length > pageSize;
+    const mixes = records.slice(0, pageSize);
+    return res.json({
+      hasMore,
+      nextSkip: skip + mixes.length,
+      mixes: mixes.map((mix) => ({
+        id: String(mix._id),
+        party: mix.party,
+        address: mix.address,
+        date: mix.date,
+        time: mix.time,
+        mixName: mix.mixName,
+        materials: mix.materials
+      }))
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/saved-mixes", requireDatabase, async (req, res) => {
+  try {
+    const parsed = parseSavedMix(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: "The saved Mix details are invalid.", fields: parsed.errors });
+    }
+    const mix = await SavedMix.create(parsed.data);
+    return res.status(201).json({
+      mix: {
+        id: String(mix._id),
+        party: mix.party,
+        address: mix.address,
+        date: mix.date,
+        time: mix.time,
+        mixName: mix.mixName,
+        materials: mix.materials
+      }
+    });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
+});
+
+app.get("/api/grades", requireDatabase, async (req, res, next) => {
+  try {
+    return res.json({ options: await listSavedGrades() });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/vehicles", requireDatabase, async (req, res, next) => {
+  try {
+    await ensureVehicleMasterMigrated();
+    const vehicles = await Vehicle.find()
+      .select("value defaultDriver drivers")
+      .sort({ value: 1 })
+      .lean();
+    return res.json({ options: vehicles.map(serializeVehicle) });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/vehicles/driver-association", requireDatabase, async (req, res, next) => {
+  try {
+    const value = typeof req.query.vehicle === "string" ? req.query.vehicle.trim().slice(0, 40) : "";
+    if (!value) return res.json({ defaultDriver: "", drivers: [] });
+    await ensureVehicleMasterMigrated();
+    const vehicle = await Vehicle.findOne({ normalizedValue: value.toLowerCase() })
+      .select("defaultDriver drivers")
+      .lean();
+    return res.json({
+      defaultDriver: vehicle ? vehicle.defaultDriver || "" : "",
+      drivers: vehicle && Array.isArray(vehicle.drivers)
+        ? vehicle.drivers.map((driver) => driver.name)
+        : []
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/vehicles", requireDatabase, async (req, res) => {
+  try {
+    if (!req.body || req.body.type !== "vehicle") {
+      return res.status(400).json({ error: "Vehicle data is required." });
+    }
+    const optionData = parseSavedOptionPayload(req.body);
+    const vehicle = await saveVehicleAssociation(optionData.value, optionData.driver);
+    return res.status(201).json({ option: serializeVehicle(vehicle) });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
+});
+
+app.put("/api/vehicles/:id", requireDatabase, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Vehicle." });
+    }
+    const optionData = parseSavedOptionPayload({
+      type: "vehicle",
+      value: req.body && req.body.value
+    });
+    await ensureVehicleMasterMigrated();
+    const vehicle = await Vehicle.findById(req.params.id);
+    if (!vehicle) return res.status(404).json({ error: "Saved Vehicle was not found." });
+
+    const duplicate = await Vehicle.exists({
+      _id: { $ne: vehicle._id },
+      normalizedValue: optionData.normalizedValue
+    });
+    if (duplicate) return res.status(409).json({ error: "That vehicle number already exists." });
+
+    vehicle.value = optionData.value;
+    vehicle.normalizedValue = optionData.normalizedValue;
+    await vehicle.save();
+    return res.json({ option: serializeVehicle(vehicle) });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: "That vehicle number already exists." });
+    }
+    return sendApiError(res, error);
+  }
+});
+
+app.delete("/api/vehicles/:id", requireDatabase, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Vehicle." });
+    }
+    await ensureVehicleMasterMigrated();
+    const vehicle = await Vehicle.findByIdAndDelete(req.params.id).select("_id");
+    if (!vehicle) return res.status(404).json({ error: "Saved Vehicle was not found." });
+    return res.json({ deleted: true });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
+});
+
+app.put("/api/vehicles/:id/drivers", requireDatabase, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Vehicle." });
+    }
+    const currentDriver = req.body && req.body.currentDriver;
+    if (typeof currentDriver !== "string" || !currentDriver.trim() || currentDriver.trim().length > 100) {
+      return res.status(400).json({ error: "Choose a valid associated driver." });
+    }
+    await ensureVehicleMasterMigrated();
+    const vehicle = await Vehicle.findById(req.params.id);
+    if (!vehicle) return res.status(404).json({ error: "Saved Vehicle was not found." });
+    const optionData = parseSavedOptionPayload({
+      type: "vehicle",
+      value: vehicle.value,
+      driver: req.body && req.body.driver
+    });
+    if (!optionData.driver) return res.status(400).json({ error: "Enter a driver name." });
+
+    const updated = renameVehicleDriver(
+      vehicle.drivers,
+      currentDriver,
+      optionData.driver,
+      vehicle.defaultDriver
+    );
+    vehicle.drivers = updated.drivers;
+    vehicle.defaultDriver = updated.defaultDriver;
+    await vehicle.save();
+    return res.json({ option: serializeVehicle(vehicle) });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: "That driver is already associated with this vehicle." });
+    }
+    return sendApiError(res, error);
+  }
+});
+
+app.delete("/api/vehicles/:id/drivers", requireDatabase, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Vehicle." });
+    }
+    const driver = req.body && req.body.driver;
+    if (typeof driver !== "string" || !driver.trim() || driver.trim().length > 100) {
+      return res.status(400).json({ error: "Choose a valid associated driver." });
+    }
+    await ensureVehicleMasterMigrated();
+    const vehicle = await Vehicle.findById(req.params.id);
+    if (!vehicle) return res.status(404).json({ error: "Saved Vehicle was not found." });
+
+    const updated = removeVehicleDriver(vehicle.drivers, driver, vehicle.defaultDriver);
+    vehicle.drivers = updated.drivers;
+    vehicle.defaultDriver = updated.defaultDriver;
+    await vehicle.save();
+    return res.json({ option: serializeVehicle(vehicle) });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
+});
+
+app.post("/api/grades", requireDatabase, createGradeRecord);
+app.put("/api/grades/:id", requireDatabase, updateGradeRecord);
+app.delete("/api/grades/:id", requireDatabase, deleteGradeRecord);
+
+app.post("/api/saved-options", requireDatabase, async (req, res) => {
+  try {
+    if (req.body && req.body.type === "grade") {
+      return createGradeRecord(req, res);
+    }
+    const optionData = parseSavedOptionPayload(req.body);
+    if (optionData.type === "vehicle") {
+      const vehicle = await saveVehicleAssociation(optionData.value, optionData.driver);
+      return res.status(201).json({ option: serializeVehicle(vehicle) });
+    }
+    const option = await SavedOption.create(optionData);
+    return res.status(201).json({
+      option: { value: option.value, driver: option.driver }
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ error: "That value already exists in this category." });
+    }
+    return sendApiError(res, error);
+  }
+});
+
+app.put("/api/saved-options/:id", requireDatabase, updateGradeRecord);
 
 app.get("/api/challans/navigation", requireDatabase, async (req, res, next) => {
   try {
@@ -1050,11 +2028,13 @@ app.post("/api/challans", requireDatabase, async (req, res) => {
       }
       existing.data = data;
       await existing.save();
+      await saveVehicleAssociation(data.vehicle, data.driver);
       const salesEntry = await syncSalesRegisterForSave(req);
       return res.json({ challan: existing, ...(salesEntry ? { salesEntry } : {}) });
     }
 
     const challan = await Challan.create({ data, status: "Draft" });
+    await saveVehicleAssociation(data.vehicle, data.driver);
     const salesEntry = await syncSalesRegisterForSave(req);
     return res.status(201).json({ challan, ...(salesEntry ? { salesEntry } : {}) });
   } catch (error) {
@@ -1075,6 +2055,7 @@ app.put("/api/challans/:id", requireDatabase, async (req, res) => {
     data.cumulativeQty = (Math.round(priorQty * 100) + Math.round(data.batchQty * 100)) / 100;
     challan.data = data;
     await challan.save();
+    await saveVehicleAssociation(data.vehicle, data.driver);
     const salesEntry = await syncSalesRegisterForSave(req);
     return res.json({ challan, ...(salesEntry ? { salesEntry } : {}) });
   } catch (error) {
@@ -1190,6 +2171,7 @@ async function start() {
   await mongoose.connect(process.env.MONGODB_URI);
   await Challan.init();
   await Batch.init();
+  await SavedOption.init();
   app.listen(port, () => {
     console.log(`Challan app listening on http://localhost:${port}`);
   });

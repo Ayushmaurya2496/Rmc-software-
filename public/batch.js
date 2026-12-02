@@ -21,6 +21,8 @@
   var saveButton = document.getElementById("saveBatchButton");
   var printButton = document.getElementById("printBatchButton");
   var printDocument = document.getElementById("batchPrintDocument");
+  var mixSuggestions = document.getElementById("mixSuggestions");
+  var mixSuggestionsMessage = document.getElementById("mixSuggestionsMessage");
   var batchLoadRequestId = 0;
   function makeCell(tagName, text, className) {
     var cell = document.createElement(tagName);
@@ -261,6 +263,22 @@
     }
   }
 
+  async function loadSavedMixOptions() {
+    try {
+      var response = await fetch("/api/saved-options?type=mix");
+      var result = await responseJson(response);
+      mixSuggestions.replaceChildren();
+      result.options.forEach(function (option) {
+        var element = document.createElement("option");
+        element.value = option.value;
+        mixSuggestions.appendChild(element);
+      });
+      mixSuggestionsMessage.textContent = "";
+    } catch (error) {
+      mixSuggestionsMessage.textContent = "Unable to load saved mix options: " + error.message;
+    }
+  }
+
   async function saveBatch() {
     if (!batchForm.dataset.challanId || !challanValue("batchNo")) {
       updateAvailability();
@@ -424,6 +442,7 @@
 
   buildIngredientTable();
   buildCorrectionTable();
+  loadSavedMixOptions();
   batchForm.dataset.challanId = challanForm.dataset.recordId || "";
   syncFromChallan();
   updateAvailability();

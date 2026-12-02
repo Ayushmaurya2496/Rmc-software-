@@ -314,6 +314,12 @@
       timer = window.setTimeout(async function () {
         try {
           var params = new URLSearchParams({ field: fieldName, q: query });
+          if (fieldName === "driver") {
+            var vehicleInput = form.elements.namedItem("vehicle");
+            if (vehicleInput && vehicleInput.value.trim()) {
+              params.set("vehicle", vehicleInput.value.trim());
+            }
+          }
           var response = await fetch("/api/challans/suggestions?" + params.toString());
           var result = await responseJson(response);
           if (currentRequestId !== requestId || input.value.trim() !== query) return;
@@ -343,6 +349,79 @@
     });
 
     enableSuggestions("remarks", null);
+  }
+
+  function enableVehicleDriverAssociation() {
+    var vehicleInput = form.elements.namedItem("vehicle");
+    var driverInput = form.elements.namedItem("driver");
+    if (!vehicleInput || !driverInput) return;
+
+    var timer;
+    var requestId = 0;
+    var driverEdited = false;
+    var applyingDefault = false;
+    var lastVehicle = vehicleInput.value.trim().toLocaleLowerCase();
+    var driverSuggestions = document.getElementById(driverInput.getAttribute("list"));
+
+    driverInput.addEventListener("input", function () {
+      if (!applyingDefault) driverEdited = true;
+    });
+
+    function scheduleLookup() {
+      window.clearTimeout(timer);
+      requestId += 1;
+      var currentRequestId = requestId;
+      var vehicle = vehicleInput.value.trim();
+      var normalizedVehicle = vehicle.toLocaleLowerCase();
+      if (normalizedVehicle !== lastVehicle) {
+        lastVehicle = normalizedVehicle;
+        driverEdited = false;
+        if (driverInput.value) {
+          applyingDefault = true;
+          driverInput.value = "";
+          driverInput.dispatchEvent(new Event("input", { bubbles: true }));
+          applyingDefault = false;
+        }
+      }
+      if (!vehicle) {
+        if (driverSuggestions) driverSuggestions.replaceChildren();
+        return;
+      }
+
+      timer = window.setTimeout(async function () {
+        try {
+          var params = new URLSearchParams({ vehicle: vehicle });
+          var response = await fetch("/api/vehicles/driver-association?" + params.toString());
+          var result = await responseJson(response);
+          if (currentRequestId !== requestId ||
+              vehicleInput.value.trim().toLocaleLowerCase() !== vehicle.toLocaleLowerCase()) return;
+
+          if (driverSuggestions) {
+            driverSuggestions.replaceChildren();
+            result.drivers.forEach(function (name) {
+              var option = document.createElement("option");
+              option.value = name;
+              driverSuggestions.appendChild(option);
+            });
+          }
+
+          if (!driverEdited && result.defaultDriver) {
+            applyingDefault = true;
+            driverInput.value = result.defaultDriver;
+            driverInput.dispatchEvent(new Event("input", { bubbles: true }));
+            applyingDefault = false;
+          }
+        } catch (error) {
+          if (currentRequestId === requestId) {
+            showMessage("Driver lookup unavailable: " + error.message, true);
+          }
+        }
+      }, 180);
+    }
+
+    vehicleInput.addEventListener("input", scheduleLookup);
+    vehicleInput.addEventListener("change", scheduleLookup);
+    if (!form.dataset.recordId) scheduleLookup();
   }
 
   async function saveDraft(syncSalesRegister) {
@@ -534,6 +613,7 @@
   document.getElementById("saveChallanButton").addEventListener("click", saveChallanWithFeedback);
   deleteChallanButton.addEventListener("click", deleteCurrentChallan);
   enableTextFieldSuggestions();
+  enableVehicleDriverAssociation();
   newChallanButton.addEventListener("click", startNewChallan);
   previewCurrentChallanButton.addEventListener("click", render);
   previousChallanButton.addEventListener("click", function () { openNeighbor(previousChallanButton); });

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3f6f7">
-  <title>Home | Skyland RMC Infra</title>
+  <title>Home | READYMIXCONCREATE</title>
   <link rel="stylesheet" href="/challn.css">
   <link rel="stylesheet" href="/home.css">
 </head>
@@ -13,13 +13,23 @@
     <a class="home-brand" href="/" aria-label="Skyland RMC Infra home">
       <img class="home-logo" src="/logo.png" alt="">
       <span>
-        <span class="brand-name">SKYLAND RMC INFRA</span>
+        <span class="brand-name"> RMC INFRA</span>
         <span class="brand-caption">Dispatch workspace</span>
       </span>
     </a>
     <div class="top-actions">
       <a class="button button-secondary home-nav" href="/challans">Preview challans</a>
       <a class="button button-secondary home-nav" href="/excel-data">Excel Data</a>
+      <div class="save-to-menu">
+        <button class="button button-secondary home-nav save-to-trigger" type="button" aria-expanded="false" aria-haspopup="true" aria-controls="saveToOptions">
+          Save to <span aria-hidden="true">⌄</span>
+        </button>
+        <nav class="save-to-options" id="saveToOptions" aria-label="Save to">
+          <a href="/save?type=grade">Grade</a>
+          <a href="/save?type=mix">Mix</a>
+          <a href="/save?type=vehicle">Vehicle</a>
+        </nav>
+      </div>
       <a class="button button-primary home-nav" href="/issue-challan">Issue challan</a>
     </div>
   </header>
@@ -50,6 +60,29 @@
         </a>
         <a class="text-link home-history-link" href="/challans">Preview saved challans <span aria-hidden="true">→</span></a>
       </section>
+    </section>
+
+    <section class="today-dispatch-card" aria-labelledby="today-dispatch-heading">
+      <div class="today-dispatch-copy">
+        <div class="section-kicker">TODAY'S DISPATCH</div>
+        <h2 id="today-dispatch-heading">Total Dispatch</h2>
+        <p>Issued challans dated <time datetime="<%= todayDate %>"><%= todayDate %></time></p>
+      </div>
+      <% if (todayDispatch) { %>
+        <div class="today-dispatch-metrics">
+          <div class="today-dispatch-metric">
+            <strong><%= todayDispatch.challanCount %></strong>
+            <span>Challans dispatched</span>
+          </div>
+          <div class="today-dispatch-metric">
+            <strong><%= todayDispatch.totalQuantity.toFixed(2) %> m³</strong>
+            <span>Total quantity</span>
+          </div>
+        </div>
+      <% } else { %>
+        <p class="today-dispatch-unavailable" role="status">Dispatch totals are unavailable while the database is disconnected.</p>
+      <% } %>
+      <a class="text-link today-dispatch-link" href="/challans">View challans <span aria-hidden="true">→</span></a>
     </section>
 
     <section class="steps-section" aria-labelledby="steps-heading">
@@ -84,5 +117,6 @@
       <span>Delivery challan workspace</span>
     </footer>
   </main>
+  <script src="/home.js" defer></script>
 </body>
 </html>

@@ -47,13 +47,17 @@
   let editable = false;
   let rows = [];
   let page = 0;
+  let totalRows = 0;
+  let totalPages = 1;
+  let queryRequestId = 0;
+  let searchTimer;
   let rowSaves = new Map();
   let failedRows = new Set();
-  let filteredIndexes = [];
   let columnFilters = new Map();
   let activeFilterPopup = null;
   let activeFilterButton = null;
   let rowRefs = [];
+  let displayIndexes = [];
   let cellColors = [];
   let cellComments = [];
   let selectedCells = new Set();
@@ -83,6 +87,10 @@
 
   function cellKey(rowIndex, columnIndex) {
     return rowIndex + ":" + columnIndex;
+  }
+
+  function referenceCellKey(reference, columnIndex) {
+    return reference.sheetKey + ":" + reference.rowIndex + ":" + columnIndex;
   }
 
   function renderSelection() {
@@ -195,7 +203,7 @@
     cellColorToggle.setAttribute("aria-expanded", "false");
     closeCellContextMenu();
     selected.forEach((cell) => {
-      pendingCellColors.set(cellKey(cell.viewRowIndex, cell.columnIndex), { ...cell, color });
+      pendingCellColors.set(referenceCellKey(cell, cell.columnIndex), { ...cell, color });
     });
     cellColorPreview.style.backgroundColor = fillColors[color];
     render();
@@ -226,12 +234,17 @@
           if (!response.ok) throw new Error(await responseError(response));
           const result = await response.json();
           chunk.forEach((cell) => {
-            const key = cellKey(cell.viewRowIndex, cell.columnIndex);
+            const key = referenceCellKey(cell, cell.columnIndex);
             if (pendingCellColors.get(key) && pendingCellColors.get(key).color === color) {
               pendingCellColors.delete(key);
             }
-            if (!cellColors[cell.viewRowIndex]) cellColors[cell.viewRowIndex] = {};
-            cellColors[cell.viewRowIndex][cell.columnIndex] = color;
+            const visibleIndex = rowRefs.findIndex((reference) =>
+              reference.sheetKey === cell.sheetKey && reference.rowIndex === cell.rowIndex
+            );
+            if (visibleIndex >= 0) {
+              if (!cellColors[visibleIndex]) cellColors[visibleIndex] = {};
+              cellColors[visibleIndex][cell.columnIndex] = color;
+            }
           });
           savedCount += result.cellCount;
         } catch (error) {
@@ -326,23 +339,33 @@
     }
   }
 
-  function openColumnFilter(columnIndex, button) {
+  async function openColumnFilter(columnIndex, button) {
     if (activeFilterButton === button) {
       closeFilterPopup();
       return;
     }
     closeFilterPopup();
 
-    const values = Array.from(new Set(rows.map(function (cells) {
-      return cells[columnIndex] === undefined || cells[columnIndex] === null
-        ? ""
-        : String(cells[columnIndex]);
-    }))).sort(function (left, right) {
-      return left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" });
-    });
-    const selected = columnFilters.has(columnIndex)
-      ? new Set(columnFilters.get(columnIndex))
-      : new Set(values);
+    const params = new URLSearchParams({ sheet: selectedSheet, columnIndex: String(columnIndex) });
+    if (activeDateRange && activeDateRange.from) params.set("from", activeDateRange.from);
+    if (activeDateRange && activeDateRange.to) params.set("to", activeDateRange.to);
+    let values;
+    try {
+      const response = await fetch("/api/excel-data/column-values?" + params.toString());
+      if (!response.ok) throw new Error(await responseError(response));
+      values = (await response.json()).values;
+    } catch (error) {
+      setStatus("Unable to load filter values: " + error.message, "error");
+      return;
+    }
+    if (!button.isConnected) return;
+
+    const activeFilter = columnFilters.get(columnIndex);
+    const selected = !activeFilter
+      ? new Set(values)
+      : activeFilter.mode === "include"
+        ? new Set(activeFilter.values)
+        : new Set(values.filter((value) => !activeFilter.values.has(value)));
     const popup = document.createElement("div");
     popup.className = "filter-popover";
     popup.setAttribute("role", "dialog");
@@ -456,18 +479,45 @@
       visibleLimit += 100;
       renderOptions();
     });
-    clearButton.addEventListener("click", function () {
+    clearButton.addEventListener("click", async function () {
+      const previousFilter = columnFilters.get(columnIndex);
       columnFilters.delete(columnIndex);
       closeFilterPopup();
       clearCellSelection();
-      render();
+      try {
+        const loaded = await loadSheet(selectedSheet, activeDateRange, null, 0, true);
+        if (!loaded && previousFilter) columnFilters.set(columnIndex, previousFilter);
+      } catch (error) {
+        if (previousFilter) columnFilters.set(columnIndex, previousFilter);
+        setStatus(error.message, "error");
+      }
     });
-    applyButton.addEventListener("click", function () {
-      if (selected.size === values.length) columnFilters.delete(columnIndex);
-      else columnFilters.set(columnIndex, new Set(selected));
+    applyButton.addEventListener("click", async function () {
+      const hadPreviousFilter = columnFilters.has(columnIndex);
+      const previousFilter = columnFilters.get(columnIndex);
+      if (selected.size === values.length) {
+        columnFilters.delete(columnIndex);
+      } else {
+        const excluded = values.filter((value) => !selected.has(value));
+        const mode = selected.size <= excluded.length ? "include" : "exclude";
+        columnFilters.set(columnIndex, {
+          mode,
+          values: new Set(mode === "include" ? selected : excluded)
+        });
+      }
       closeFilterPopup();
       clearCellSelection();
-      render();
+      try {
+        const loaded = await loadSheet(selectedSheet, activeDateRange, null, 0, true);
+        if (!loaded) {
+          if (hadPreviousFilter) columnFilters.set(columnIndex, previousFilter);
+          else columnFilters.delete(columnIndex);
+        }
+      } catch (error) {
+        if (hadPreviousFilter) columnFilters.set(columnIndex, previousFilter);
+        else columnFilters.delete(columnIndex);
+        setStatus(error.message, "error");
+      }
     });
     popup.addEventListener("click", function (event) {
       event.stopPropagation();
@@ -489,8 +539,10 @@
     const previous = rowSaves.get(rowIndex) || Promise.resolve();
     const current = previous.catch(function () {}).then(async function () {
       const cells = rows[rowIndex].slice();
+      const reference = rowRefs[rowIndex];
+      if (!reference) throw new Error("The edited row reference is unavailable.");
       const response = await fetch(
-        "/api/excel-data/" + encodeURIComponent(selectedSheet) + "/" + rowIndex,
+        "/api/excel-data/" + encodeURIComponent(reference.sheetKey) + "/" + reference.rowIndex,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -513,7 +565,8 @@
     }, function (error) {
       failedRows.add(rowIndex);
       if (rowSaves.get(rowIndex) === current) rowSaves.delete(rowIndex);
-      setStatus("Row " + (rowIndex + 3) + " was not saved: " + error.message, "error");
+      const reference = rowRefs[rowIndex];
+      setStatus("Row " + (reference ? reference.rowIndex + 3 : rowIndex + 1) + " was not saved: " + error.message, "error");
       tableBody.querySelectorAll('[data-row="' + rowIndex + '"]').forEach(function (input) {
         input.dataset.save = "error";
       });
@@ -541,6 +594,22 @@
     return true;
   }
 
+  async function flushPageSaves() {
+    const pending = Array.from(rowSaves.values());
+    if (pendingColorSave) pending.push(pendingColorSave);
+    if (pendingCommentSave) pending.push(pendingCommentSave);
+    if (pending.length) await Promise.allSettled(pending);
+    if (failedRows.size) {
+      setStatus(failedRows.size + " row(s) need saving. Edit a marked row to retry.", "error");
+      return false;
+    }
+    if (failedCommentSave) {
+      setStatus("A comment could not be saved. Reopen the cell menu to retry.", "error");
+      return false;
+    }
+    return true;
+  }
+
   function updateStatus() {
     if (failedRows.size) {
       setStatus(failedRows.size + " row(s) need saving. Edit a marked row to retry.", "error");
@@ -559,25 +628,8 @@
     }
   }
 
-  function updateFilteredIndexes() {
-    const query = searchInput.value.trim().toLocaleLowerCase();
-    filteredIndexes = [];
-    rows.forEach(function (cells, index) {
-      const matchesSearch = !query || cells.join(" ").toLocaleLowerCase().includes(query);
-      const matchesColumns = Array.from(columnFilters.entries()).every(function (filter) {
-        const value = cells[filter[0]] === undefined || cells[filter[0]] === null
-          ? ""
-          : String(cells[filter[0]]);
-        return filter[1].has(value);
-      });
-      if (matchesSearch && matchesColumns) filteredIndexes.push(index);
-    });
-    page = Math.min(page, Math.max(0, Math.ceil(filteredIndexes.length / pageSize) - 1));
-  }
-
   function render() {
     closeFilterPopup();
-    updateFilteredIndexes();
     tableHead.replaceChildren();
     tableBody.replaceChildren();
 
@@ -607,16 +659,15 @@
     });
     tableHead.appendChild(header);
 
-    const first = page * pageSize;
-    const visibleIndexes = filteredIndexes.slice(first, first + pageSize);
+    const visibleIndexes = rows.map((_, index) => index);
     visibleRowIndexes = visibleIndexes;
     if (!visibleIndexes.length) {
       const emptyRow = document.createElement("tr");
       const emptyCell = document.createElement("td");
       emptyCell.colSpan = columns.length + 1;
       emptyCell.className = "excel-empty";
-      emptyCell.textContent = rows.length
-        ? "No rows match this search."
+      emptyCell.textContent = searchInput.value.trim() || columnFilters.size
+        ? "No rows match these filters."
         : activeDateRange ? "No workbook rows match these dates." : "This register has no saved rows.";
       emptyRow.appendChild(emptyCell);
       tableBody.appendChild(emptyRow);
@@ -625,7 +676,11 @@
     visibleIndexes.forEach(function (rowIndex) {
       const row = document.createElement("tr");
       const serial = document.createElement("td");
-      const displayedRowNumber = editable ? rowIndex + 3 : rowIndex + 1;
+      const reference = rowRefs[rowIndex];
+      const displayedIndex = displayIndexes[rowIndex] === undefined
+        ? (reference ? reference.rowIndex : rowIndex)
+        : displayIndexes[rowIndex];
+      const displayedRowNumber = editable ? displayedIndex + 3 : displayedIndex + 1;
       const rowSelectButton = document.createElement("button");
       rowSelectButton.type = "button";
       rowSelectButton.className = "row-select-button";
@@ -661,7 +716,7 @@
         }
         input.dataset.row = String(rowIndex);
         input.dataset.column = String(columnIndex);
-        const stagedColor = pendingCellColors.get(cellKey(rowIndex, columnIndex));
+        const stagedColor = reference && pendingCellColors.get(referenceCellKey(reference, columnIndex));
         const savedColor = cellColors[rowIndex] && cellColors[rowIndex][columnIndex];
         const fill = fillColors[stagedColor ? stagedColor.color : savedColor];
         if (fill) {
@@ -689,44 +744,79 @@
     });
 
     renderSelection();
-    rowCount.textContent = filteredIndexes.length + " of " + rows.length + " rows";
-    const pageCount = Math.max(1, Math.ceil(filteredIndexes.length / pageSize));
-    pageLabel.textContent = "Page " + (page + 1) + " of " + pageCount;
+    const firstRowNumber = totalRows ? page * pageSize + 1 : 0;
+    const lastRowNumber = page * pageSize + rows.length;
+    rowCount.textContent = totalRows
+      ? "Rows " + firstRowNumber + "–" + lastRowNumber + " of " + totalRows
+      : "0 rows";
+    pageLabel.textContent = "Page " + (page + 1) + " of " + totalPages;
     previousButton.disabled = page === 0;
-    nextButton.disabled = page + 1 >= pageCount;
+    nextButton.disabled = page + 1 >= totalPages;
     addButton.hidden = !editable;
     updateStatus();
   }
 
-  async function loadSheet(sheet, dateRange, viewLabel) {
-    const params = new URLSearchParams({ sheet: sheet });
-    if (dateRange && dateRange.from) params.set("from", dateRange.from);
-    if (dateRange && dateRange.to) params.set("to", dateRange.to);
-    const response = await fetch("/api/excel-data?" + params.toString());
+  function serializeColumnFilters() {
+    return Array.from(columnFilters.entries()).map(function (entry) {
+      return {
+        columnIndex: entry[0],
+        mode: entry[1].mode,
+        values: Array.from(entry[1].values)
+      };
+    });
+  }
+
+  async function loadSheet(sheet, dateRange, viewLabel, requestedPage, preserveFilters) {
+    if (!(await flushPageSaves())) return false;
+    if (!preserveFilters) window.clearTimeout(searchTimer);
+    const requestId = ++queryRequestId;
+    const body = {
+      sheet,
+      page: Number.isSafeInteger(requestedPage) && requestedPage >= 0 ? requestedPage : 0,
+      search: preserveFilters ? searchInput.value.trim() : "",
+      filters: preserveFilters ? serializeColumnFilters() : []
+    };
+    if (dateRange && dateRange.from) body.from = dateRange.from;
+    if (dateRange && dateRange.to) body.to = dateRange.to;
+    setStatus("Loading workbook records...", "saving");
+    const response = await fetch("/api/excel-data/query", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
     if (!response.ok) throw new Error(await responseError(response));
     const data = await response.json();
+    if (requestId !== queryRequestId) return false;
+    if (!preserveFilters) {
+      columnFilters.clear();
+      searchInput.value = "";
+    }
     selectedSheet = data.sheet.key;
     sheetSelect.value = selectedSheet;
     activeDateRange = dateRange || null;
     columns = data.columns;
     rows = data.rows;
     rowRefs = data.rowRefs || rows.map((_, index) => ({ sheetKey: selectedSheet, rowIndex: index }));
+    displayIndexes = data.displayIndexes || rows.map((_, index) => index);
     cellColors = data.cellColors || rows.map(() => ({}));
     cellComments = data.cellComments || rows.map(() => ({}));
-    pendingCellColors.clear();
-    clearCellSelection();
+    selectedCells.clear();
+    selectionAnchor = null;
     editable = data.editable;
-    page = 0;
+    page = data.page;
+    totalRows = data.totalRows;
+    totalPages = data.totalPages;
     rowSaves = new Map();
     failedRows = new Set();
-    columnFilters.clear();
-    searchInput.value = "";
     render();
     if (activeDateRange) {
-      activeViewLabel.textContent = (viewLabel || "Date-wise records") + " · " + (data.sheet.label || selectedSheet);
+      if (!preserveFilters) {
+        activeViewLabel.textContent = (viewLabel || "Date-wise records") + " · " + (data.sheet.label || selectedSheet);
+      }
     } else {
       activeViewLabel.textContent = data.sheet.label;
     }
+    return true;
   }
 
   function updateUrl(dateRange) {
@@ -822,24 +912,30 @@
   });
 
   searchInput.addEventListener("input", function () {
-    page = 0;
-    clearCellSelection();
-    render();
+    selectedCells.clear();
+    selectionAnchor = null;
+    renderSelection();
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(function () {
+      loadSheet(selectedSheet, activeDateRange, null, 0, true).catch(function (error) {
+        setStatus(error.message, "error");
+      });
+    }, 250);
   });
 
   previousButton.addEventListener("click", function () {
     if (page > 0) {
-      page -= 1;
-      clearCellSelection();
-      render();
+      loadSheet(selectedSheet, activeDateRange, null, page - 1, true).catch(function (error) {
+        setStatus(error.message, "error");
+      });
     }
   });
 
   nextButton.addEventListener("click", function () {
-    if ((page + 1) * pageSize < filteredIndexes.length) {
-      page += 1;
-      clearCellSelection();
-      render();
+    if (page + 1 < totalPages) {
+      loadSheet(selectedSheet, activeDateRange, null, page + 1, true).catch(function (error) {
+        setStatus(error.message, "error");
+      });
     }
   });
 
@@ -853,14 +949,8 @@
       );
       if (!response.ok) throw new Error(await responseError(response));
       const result = await response.json();
-      rows.push(new Array(columns.length).fill(""));
-      rowRefs.push({ sheetKey: selectedSheet, rowIndex: result.rowIndex });
-      cellColors.push({});
-      cellComments.push({});
-      searchInput.value = "";
-      page = Math.floor((rows.length - 1) / pageSize);
+      await loadSheet(selectedSheet, null, null, Math.floor(result.rowIndex / pageSize));
       failedRows.delete(result.rowIndex);
-      render();
       setStatus("Blank row added and saved", "saved");
     } catch (error) {
       setStatus(error.message, "error");

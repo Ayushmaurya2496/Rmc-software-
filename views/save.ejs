@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3f6f7">
+  <title>Save | RMC INFRA</title>
+  <link rel="stylesheet" href="/challn.css">
+  <link rel="stylesheet" href="/save.css">
+</head>
+<body>
+  <header class="topbar save-topbar">
+    <a class="save-brand" href="/" aria-label="RMC INFRA home">
+      <img src="/logo.png" alt="">
+      <span class="brand-name">RMC INFRA</span>
+    </a>
+    <div class="top-actions">
+      <a class="button button-secondary" href="/">Home</a>
+      <a class="button button-primary" href="/issue-challan">Issue challan</a>
+    </div>
+  </header>
+
+  <main class="save-main" id="savePage" data-type="<%= activeType %>">
+    <section class="save-intro">
+      <div class="section-kicker">SAVED VALUES</div>
+      <h1>Save</h1>
+      <p>Review values used before or add a new Grade, Mix, or Vehicle for future forms.</p>
+    </section>
+
+    <nav class="save-categories" aria-label="Saved value categories">
+      <a href="/save?type=grade" class="<%= activeType === 'grade' ? 'is-active' : '' %>" <%= activeType === 'grade' ? 'aria-current="page"' : '' %>>Grade</a>
+      <a href="/save?type=mix" class="<%= activeType === 'mix' ? 'is-active' : '' %>" <%= activeType === 'mix' ? 'aria-current="page"' : '' %>>Mix</a>
+      <a href="/save?type=vehicle" class="<%= activeType === 'vehicle' ? 'is-active' : '' %>" <%= activeType === 'vehicle' ? 'aria-current="page"' : '' %>>Vehicle</a>
+    </nav>
+
+    <section class="save-card" aria-labelledby="savedOptionsHeading">
+      <div class="save-card-heading">
+        <div>
+          <h2 id="savedOptionsHeading"></h2>
+          <p id="savedOptionsDescription"></p>
+        </div>
+        <% if (activeType !== 'mix') { %>
+          <button class="button button-primary" type="button" id="createSavedOptionButton">Create new</button>
+        <% } %>
+      </div>
+
+      <% if (activeType === 'mix') { %>
+        <section class="mix-saved-panel" aria-labelledby="latestSavedMixHeading">
+          <div class="mix-panel-heading">
+            <h3 id="latestSavedMixHeading">Latest saved recipes</h3>
+            <span id="savedMixesCount" aria-live="polite"></span>
+          </div>
+          <p class="save-list-message" id="savedMixesMessage" role="status" aria-live="polite">Loading saved mixes…</p>
+          <div class="save-table-scroll mix-saved-scroll" id="savedMixesTableWrap" hidden>
+            <table class="save-table mix-save-table">
+              <thead>
+                <tr>
+                  <th>Party</th>
+                  <th>Address</th>
+                  <th>Date</th>
+                  <th>Time</th>
+                  <th>Mix</th>
+                  <th>Materials</th>
+                  <th>Use</th>
+                </tr>
+              </thead>
+              <tbody id="savedMixesBody"></tbody>
+            </table>
+          </div>
+          <p class="mix-load-more-message" id="savedMixesLoadMessage" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="mix-create-panel" aria-labelledby="createMixHeading">
+          <div>
+            <h3 id="createMixHeading">Create recipe</h3>
+            <p>Create a blank recipe, locate an existing one, or copy a selected recipe as a new record.</p>
+          </div>
+          <button class="button button-primary mix-create-button" type="button" id="createSavedOptionButton">Create New</button>
+          <div class="mix-create-options" id="mixCreateOptions" hidden>
+            <button class="button button-secondary" type="button" id="newMixOption">New</button>
+            <button class="button button-secondary" type="button" id="locateMixOption">Locate</button>
+            <button class="button button-secondary" type="button" id="saveAsNewMixOption">Save as New</button>
+          </div>
+          <p class="form-message mix-action-message" id="mixActionMessage" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="mix-locator-panel" id="mixLocatorPanel" hidden aria-labelledby="locateMixHeading">
+          <h3 id="locateMixHeading">Locate a saved recipe</h3>
+          <form id="locateMixForm" class="mix-locator-form">
+            <div class="field">
+              <label for="locateMixSearch">Search by Mix, Party, or Address</label>
+              <input id="locateMixSearch" maxlength="120" required>
+            </div>
+            <button class="button button-primary" type="submit" id="locateMixSearchButton">Search</button>
+          </form>
+          <p class="save-list-message" id="locateMixMessage" role="status" aria-live="polite"></p>
+          <ul class="mix-locate-results" id="locateMixResults"></ul>
+          <button class="button button-secondary" type="button" id="loadMoreLocateResults" hidden>Load more results</button>
+          <button class="button button-secondary" type="button" id="closeMixLocator">Close</button>
+        </section>
+
+        <form class="save-entry-form" id="savedMixForm" hidden>
+          <h3 class="mix-entry-title" id="savedMixFormTitle">New recipe</h3>
+          <h3 class="mix-form-heading">Party details</h3>
+          <div class="save-entry-fields">
+            <div class="field">
+              <label for="savedMixParty">Party</label>
+              <input id="savedMixParty" name="party" maxlength="120" required>
+            </div>
+            <div class="field">
+              <label for="savedMixAddress">Address</label>
+              <input id="savedMixAddress" name="address" maxlength="200" required>
+            </div>
+            <div class="field">
+              <label for="savedMixDate">Date</label>
+              <input id="savedMixDate" name="date" type="date" required>
+            </div>
+            <div class="field">
+              <label for="savedMixTime">Time</label>
+              <input id="savedMixTime" name="time" type="time" step="60" required>
+            </div>
+          </div>
+
+          <h3 class="mix-form-heading">Mix details</h3>
+          <div class="field mix-name-field">
+            <label for="savedMixName">Mix</label>
+            <input id="savedMixName" name="mixName" maxlength="120" required>
+          </div>
+          <h4 class="mix-material-heading">Materials</h4>
+          <div class="mix-material-grid">
+            <% mixMaterials.forEach(function (material, index) { %>
+              <div class="field">
+                <label for="savedMixMaterial<%= index %>"><%= material %></label>
+                <input id="savedMixMaterial<%= index %>" data-material="<%= material %>" inputmode="decimal" maxlength="12" pattern="[0-9]{1,8}([.][0-9]{1,3})?" title="Use a non-negative number with up to 3 decimal places">
+              </div>
+            <% }); %>
+          </div>
+          <p class="form-message" id="savedMixFormMessage" role="status" aria-live="polite"></p>
+          <div class="save-entry-actions">
+            <button class="button button-primary" type="submit" id="saveMixButton">Save recipe</button>
+            <button class="button button-secondary" type="button" id="cancelSavedMixButton">Cancel</button>
+          </div>
+        </form>
+
+      <% } else { %>
+        <form class="save-entry-form" id="savedOptionForm" hidden>
+          <div class="save-entry-fields">
+            <div class="field">
+              <label for="savedOptionValue" id="savedOptionValueLabel">Value</label>
+              <input id="savedOptionValue" name="value" maxlength="<%= activeType === 'vehicle' ? '40' : '120' %>" required>
+            </div>
+            <div class="field" id="savedOptionPouringTypeField" hidden>
+              <label for="savedOptionPouringType">Pouring type (optional)</label>
+              <input id="savedOptionPouringType" name="pouringType" list="savedPouringTypes">
+              <datalist id="savedPouringTypes">
+                <option value="NONE" label="No pouring type">
+                <option value="PUMP"><option value="MANUAL"><option value="FF PUMP">
+                <option value="SCC PUMP"><option value="FREE FLOW"><option value="SLURRY"><option value="ES">
+              </datalist>
+            </div>
+            <div class="field" id="savedOptionDriverField" <%= activeType === 'grade' ? 'hidden' : '' %>>
+              <label for="savedOptionDriver" id="savedOptionDriverLabel">Driver (optional)</label>
+              <input id="savedOptionDriver" name="driver" maxlength="100">
+            </div>
+          </div>
+          <p class="form-message" id="savedOptionFormMessage" role="status" aria-live="polite"></p>
+          <div class="save-entry-actions">
+            <button class="button button-primary" type="submit" id="saveOptionButton">Save value</button>
+            <button class="button button-secondary" type="button" id="cancelSavedOptionButton">Cancel</button>
+          </div>
+        </form>
+
+        <p class="save-list-message" id="savedOptionsMessage" role="status" aria-live="polite">Loading saved values…</p>
+        <div class="save-table-scroll" id="savedOptionsTableWrap" hidden>
+          <table class="save-table">
+            <thead>
+              <tr>
+                <th>Value</th>
+                <th id="savedOptionsPouringTypeHeader" <%= activeType === 'grade' ? '': 'hidden' %>>Pouring type</th>
+                <th id="savedOptionsDriverHeader" <%= activeType === 'grade' ? 'hidden' : '' %>><%= activeType === 'vehicle' ? 'Associated drivers' : 'Driver' %></th>
+                <th id="savedOptionsActionsHeader" <%= activeType === 'grade' || activeType === 'vehicle' ? '' : 'hidden' %>>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="savedOptionsBody"></tbody>
+          </table>
+        </div>
+      <% } %>
+    </section>
+  </main>
+  <script src="/save.js?v=saved-mix-recipes-2" defer></script>
+</body>
+</html>

@@ -69,6 +69,7 @@ const challanSchema = new Schema({
 
 challanSchema.index({ "data.challanNo": 1 }, { unique: true });
 challanSchema.index({ "data.orderRef": 1, status: 1 });
+challanSchema.index({ status: 1, "data.date": 1 });
 challanSchema.index({ createdAt: -1 });
 
 module.exports = mongoose.model("Challan", challanSchema);
