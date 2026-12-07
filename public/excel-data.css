@@ -51,6 +51,11 @@
 .sales-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 .sales-table th, .sales-table td { min-width: 108px; padding: 0; border-right: 1px solid #373737; border-bottom: 1px solid #373737; background: #fff500; }
 .sales-table th { position: sticky; z-index: 2; top: 0; padding: 9px 8px; color: #111; font-size: 11px; font-weight: 800; text-align: center; white-space: normal; }
+.column-resizer { position: absolute; top: 0; right: 0; z-index: 4; width: 8px; height: 100%; touch-action: none; user-select: none; cursor: col-resize; }
+.column-resizer::after { position: absolute; top: 25%; right: 3px; bottom: 25%; width: 1px; background: transparent; content: ""; }
+.column-resizer:hover::after, .column-resizer:focus-visible::after { width: 2px; background: #176f69; }
+.column-resizer:focus-visible { outline: 2px solid #176f69; outline-offset: -2px; }
+body.is-resizing-columns, body.is-resizing-columns * { cursor: col-resize !important; user-select: none !important; }
 .column-filter-button { display: inline-grid; place-items: center; width: 25px; height: 24px; margin-left: 5px; padding: 0; border: 1px solid transparent; border-radius: 4px; background: transparent; color: #39434a; font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
 .column-filter-button:hover, .column-filter-button:focus-visible { border-color: #9aa8ad; background: #fffde0; outline: none; }
 .column-filter-button.is-filtered { border-color: #176f69; background: #d7eee8; color: #075b55; }
@@ -89,6 +94,10 @@
 .excel-bottom-actions { display: flex; justify-content: space-between; gap: 12px; padding-top: 16px; }
 .workbook-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .workbook-actions a { text-decoration: none; }
+.workbook-actions .button.is-loading { display: inline-flex; align-items: center; justify-content: center; gap: 8px; opacity: .8; pointer-events: none; cursor: progress; }
+.workbook-transfer-spinner { display: inline-block; width: 15px; height: 15px; flex: 0 0 auto; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: workbook-transfer-spin .7s linear infinite; }
+.workbook-transfer-spinner[hidden] { display: none; }
+@keyframes workbook-transfer-spin { to { transform: rotate(360deg); } }
 .excel-bottom-actions .button { min-width: 140px; }
 .excel-empty { padding: 36px 16px !important; color: #55646a; font-size: 13px; text-align: center;   .excel-bottom-actions { align-items: stretch; flex-direction: column; }
   .workbook-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

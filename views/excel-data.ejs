@@ -123,8 +123,14 @@
       <button class="button button-secondary" id="add-row" type="button" hidden>Add row</button>
       <div class="workbook-actions">
         <input id="import-excel-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
-        <button class="button button-secondary" id="import-excel" type="button">Import Excel</button>
-        <a class="button button-primary" id="export-excel" href="/excel-data/export">Export All Excel</a>
+        <button class="button button-secondary" id="import-excel" type="button">
+          <span class="workbook-transfer-spinner" aria-hidden="true" hidden></span>
+          <span id="import-excel-label">Import Excel</span>
+        </button>
+        <a class="button button-primary" id="export-excel" href="/excel-data/export">
+          <span class="workbook-transfer-spinner" aria-hidden="true" hidden></span>
+          <span id="export-excel-label">Export All Excel</span>
+        </a>
       </div>
     </div>
   </main>

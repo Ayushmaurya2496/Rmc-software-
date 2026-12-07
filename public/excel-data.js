@@ -16,6 +16,7 @@
   const searchInput = document.getElementById("sales-search");
   const tableHead = document.getElementById("sales-head");
   const tableBody = document.getElementById("sales-body");
+  const salesTable = document.querySelector(".sales-table");
   const status = document.getElementById("save-status");
   const activeViewLabel = document.getElementById("active-view-label");
   const rowCount = document.getElementById("row-count");
@@ -26,6 +27,10 @@
   const importButton = document.getElementById("import-excel");
   const importFileInput = document.getElementById("import-excel-file");
   const exportLink = document.getElementById("export-excel");
+  const importButtonLabel = document.getElementById("import-excel-label");
+  const importButtonSpinner = importButton.querySelector(".workbook-transfer-spinner");
+  const exportLinkLabel = document.getElementById("export-excel-label");
+  const exportLinkSpinner = exportLink.querySelector(".workbook-transfer-spinner");
   const cellColorToggle = document.getElementById("cell-color-toggle");
   const cellColorMenu = document.getElementById("cell-color-menu");
   const saveCellColorButton = document.getElementById("save-cell-color");
@@ -68,11 +73,101 @@
   let pendingCommentSave = null;
   let failedCommentSave = false;
   let activeCommentCell = null;
+  let exportInProgress = false;
+  const columnWidths = new Map();
+  let resizingColumn = null;
+
+  function getColumnWidthKey(columnIndex) {
+    return selectedSheet + ":" + (columnIndex === 0 ? "Row" : columns[columnIndex - 1]);
+  }
+
+  function applyColumnWidth(columnIndex, width) {
+    const key = getColumnWidthKey(columnIndex);
+    const nextWidth = Math.round(width);
+    columnWidths.set(key, nextWidth);
+    Array.prototype.forEach.call(salesTable.rows, function (row) {
+      const cell = row.cells[columnIndex];
+      if (cell) cell.style.width = nextWidth + "px";
+    });
+    const handle = tableHead.querySelector(
+      ".column-resizer[data-column-index='" + columnIndex + "']"
+    );
+    if (handle) handle.setAttribute("aria-valuenow", String(nextWidth));
+  }
+
+  function beginColumnResize(event, headerCell, columnIndex, handle) {
+    if (event.button !== 0 || resizingColumn) return;
+    event.preventDefault();
+    event.stopPropagation();
+    resizingColumn = {
+      columnIndex: columnIndex,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: headerCell.getBoundingClientRect().width,
+      minWidth: parseFloat(window.getComputedStyle(headerCell).minWidth) || 56
+    };
+    document.body.classList.add("is-resizing-columns");
+    handle.setPointerCapture(event.pointerId);
+  }
+
+  document.addEventListener("pointermove", function (event) {
+    if (!resizingColumn || event.pointerId !== resizingColumn.pointerId) return;
+    const width = Math.max(
+      resizingColumn.minWidth,
+      resizingColumn.startWidth + event.clientX - resizingColumn.startX
+    );
+    applyColumnWidth(resizingColumn.columnIndex, width);
+  });
+
+  function finishColumnResize(event) {
+    if (!resizingColumn || event.pointerId !== resizingColumn.pointerId) return;
+    resizingColumn = null;
+    document.body.classList.remove("is-resizing-columns");
+  }
+
+  document.addEventListener("pointerup", finishColumnResize);
+  document.addEventListener("pointercancel", finishColumnResize);
+
+  function createColumnResizer(headerCell, columnIndex, columnName) {
+    const resizer = document.createElement("span");
+    const minWidth = parseFloat(window.getComputedStyle(headerCell).minWidth) || 56;
+    resizer.className = "column-resizer";
+    resizer.dataset.columnIndex = String(columnIndex);
+    resizer.setAttribute("role", "separator");
+    resizer.setAttribute("aria-orientation", "vertical");
+    resizer.setAttribute("aria-label", "Resize " + columnName + " column");
+    resizer.title = "Drag to resize; use left and right arrow keys when focused.";
+    resizer.setAttribute("aria-valuemin", String(minWidth));
+    resizer.setAttribute("aria-valuenow", String(Math.round(headerCell.getBoundingClientRect().width)));
+    resizer.tabIndex = 0;
+    resizer.addEventListener("pointerdown", function (event) {
+      beginColumnResize(event, headerCell, columnIndex, resizer);
+    });
+    resizer.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      const currentWidth = headerCell.getBoundingClientRect().width;
+      const adjustment = event.key === "ArrowRight" ? 10 : -10;
+      applyColumnWidth(columnIndex, Math.max(minWidth, currentWidth + adjustment));
+    });
+    return resizer;
+  }
 
   function setStatus(message, state) {
     status.textContent = message;
     status.dataset.state = state || "idle";
   }
+
+  function setTransferLoading(button, label, spinner, loading, loadingText) {
+    button.classList.toggle("is-loading", loading);
+    button.setAttribute("aria-busy", String(loading));
+    if (button === exportLink) button.setAttribute("aria-disabled", String(loading));
+    label.textContent = loading ? loadingText : label.dataset.defaultText;
+    spinner.hidden = !loading;
+  }
+
+  importButtonLabel.dataset.defaultText = importButtonLabel.textContent;
+  exportLinkLabel.dataset.defaultText = exportLinkLabel.textContent;
 
   function closeCellContextMenu() {
     cellContextMenu.hidden = true;
@@ -636,6 +731,9 @@
     const header = document.createElement("tr");
     const serialHeader = document.createElement("th");
     serialHeader.textContent = "Row";
+    const serialWidth = columnWidths.get(getColumnWidthKey(0));
+    if (serialWidth) serialHeader.style.width = serialWidth + "px";
+    serialHeader.appendChild(createColumnResizer(serialHeader, 0, "Row"));
     header.appendChild(serialHeader);
     columns.forEach(function (column, columnIndex) {
       const cell = document.createElement("th");
@@ -654,7 +752,10 @@
         event.stopPropagation();
         openColumnFilter(columnIndex, filterButton);
       });
-      cell.append(label, filterButton);
+      const tableColumnIndex = columnIndex + 1;
+      const width = columnWidths.get(getColumnWidthKey(tableColumnIndex));
+      if (width) cell.style.width = width + "px";
+      cell.append(label, filterButton, createColumnResizer(cell, tableColumnIndex, column));
       header.appendChild(cell);
     });
     tableHead.appendChild(header);
@@ -676,6 +777,8 @@
     visibleIndexes.forEach(function (rowIndex) {
       const row = document.createElement("tr");
       const serial = document.createElement("td");
+      const serialWidth = columnWidths.get(getColumnWidthKey(0));
+      if (serialWidth) serial.style.width = serialWidth + "px";
       const reference = rowRefs[rowIndex];
       const displayedIndex = displayIndexes[rowIndex] === undefined
         ? (reference ? reference.rowIndex : rowIndex)
@@ -696,6 +799,8 @@
       row.appendChild(serial);
       rows[rowIndex].forEach(function (value, columnIndex) {
         const cell = document.createElement("td");
+        const width = columnWidths.get(getColumnWidthKey(columnIndex + 1));
+        if (width) cell.style.width = width + "px";
         const input = document.createElement("input");
         input.type = "text";
         input.value = value;
@@ -961,8 +1066,38 @@
 
   exportLink.addEventListener("click", async function (event) {
     event.preventDefault();
-    if (!(await flushSaves())) return;
-    window.location.href = exportLink.href;
+    if (exportInProgress) return;
+    exportInProgress = true;
+    setTransferLoading(exportLink, exportLinkLabel, exportLinkSpinner, true, "Preparing Excel...");
+    setStatus("Preparing Excel export...", "saving");
+    try {
+      if (!(await flushSaves())) return;
+      const response = await fetch(exportLink.href);
+      if (!response.ok) throw new Error(await responseError(response));
+      const workbook = await response.blob();
+      if (!workbook.size) throw new Error("The exported workbook is empty.");
+
+      const disposition = response.headers.get("Content-Disposition") || "";
+      const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+      const filename = filenameMatch ? filenameMatch[1] : "SALES-all-registers.xlsx";
+      const downloadUrl = URL.createObjectURL(workbook);
+      const download = document.createElement("a");
+      download.href = downloadUrl;
+      download.download = filename;
+      download.hidden = true;
+      document.body.appendChild(download);
+      download.click();
+      download.remove();
+      window.setTimeout(function () {
+        URL.revokeObjectURL(downloadUrl);
+      }, 1000);
+      setStatus("Excel workbook downloaded.", "saved");
+    } catch (error) {
+      setStatus("Workbook export failed: " + error.message, "error");
+    } finally {
+      exportInProgress = false;
+      setTransferLoading(exportLink, exportLinkLabel, exportLinkSpinner, false);
+    }
   });
 
   importButton.addEventListener("click", function () {
@@ -1050,6 +1185,7 @@
     }
 
     importButton.disabled = true;
+    setTransferLoading(importButton, importButtonLabel, importButtonSpinner, true, "Importing Excel...");
     setStatus("Importing workbook registers...", "saving");
     try {
       const response = await fetch("/api/excel-data/import", {
@@ -1073,6 +1209,7 @@
       setStatus("Workbook import failed: " + error.message, "error");
     } finally {
       importButton.disabled = false;
+      setTransferLoading(importButton, importButtonLabel, importButtonSpinner, false);
       importFileInput.value = "";
     }
   });

@@ -5,5 +5,5 @@ module.exports = Object.freeze({
   plantLine1: "MMRDA CONSTRUCTION STAFF QUARTER, NR. BHOOMI",
   plantLine2: "MART, JANKALYAN NAGAR ROAD, OPP. GALAXY HEIGHTS",
   plantLine3: "BUILDING, MALAD (W)",
-  logo: "/logo.png"
+  logo: "/sri.png"
 });

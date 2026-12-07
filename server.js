@@ -325,13 +325,14 @@ async function ensureVehicleMasterMigrated() {
       if (records.length) {
         await Vehicle.bulkWrite(records.map((vehicle) => {
           const update = {
-            $set: { value: vehicle.value },
+            $set: {
+              value: vehicle.value,
+              defaultDriver: vehicle.defaultDriver
+            },
             $setOnInsert: {
-              normalizedValue: vehicle.normalizedValue,
-              defaultDriver: ""
+              normalizedValue: vehicle.normalizedValue
             }
           };
-          if (vehicle.defaultDriver) update.$set.defaultDriver = vehicle.defaultDriver;
           const drivers = Array.from(vehicle.drivers.values());
           if (drivers.length) {
             update.$addToSet = { drivers: { $each: drivers } };
@@ -1444,7 +1445,24 @@ app.get("/api/challans/summary", requireDatabase, async (req, res, next) => {
 
 app.get("/api/challans/next-number", requireDatabase, async (req, res, next) => {
   try {
-    const challanNo = await getNextChallanNumber(Challan);
+    await ensureSalesWorkbookImported();
+    const monthlyRegisters = await SalesMonth.find().select("sheetKey rows").lean();
+    monthlyRegisters.sort((left, right) => compareSalesMonths(left.sheetKey, right.sheetKey));
+    let latestExcelChallanNo = "";
+    for (let monthIndex = monthlyRegisters.length - 1; monthIndex >= 0 && !latestExcelChallanNo; monthIndex -= 1) {
+      const rows = monthlyRegisters[monthIndex].rows || [];
+      for (let rowIndex = rows.length - 1; rowIndex >= 0; rowIndex -= 1) {
+        const row = rows[rowIndex];
+        const challanNo = String(row[2] || "").trim();
+        const partyName = String(row[3] || "").trim();
+        if (partyName && /\d+$/.test(challanNo)) {
+          latestExcelChallanNo = challanNo;
+          break;
+        }
+      }
+    }
+
+    const challanNo = await getNextChallanNumber(Challan, latestExcelChallanNo);
     return res.json({ challanNo, date: getCurrentPlantDate() });
   } catch (error) {
     return next(error);

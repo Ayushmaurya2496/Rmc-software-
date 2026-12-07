@@ -40,3 +40,21 @@ test("increments the latest saved challan number", async () => {
   };
   assert.equal(await getNextChallanNumber(Challan), "SITE-00429");
 });
+
+test("increments the latest numeric challan number from the Excel register", async () => {
+  const Challan = {
+    findOne() {
+      throw new Error("Saved challans should not override the Excel register.");
+    }
+  };
+  assert.equal(await getNextChallanNumber(Challan, "0015875"), "0015876");
+});
+
+test("pads an unformatted Excel number to the register's seven-digit width", async () => {
+  const Challan = {
+    findOne() {
+      throw new Error("Saved challans should not override the Excel register.");
+    }
+  };
+  assert.equal(await getNextChallanNumber(Challan, "15875"), "0015876");
+});
