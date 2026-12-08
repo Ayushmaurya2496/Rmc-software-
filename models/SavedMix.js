@@ -15,6 +15,7 @@ const savedMixSchema = new Schema({
   date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
   time: { type: String, required: true, match: /^(?:[01]\d|2[0-3]):[0-5]\d$/ },
   mixName: { type: String, required: true, trim: true, maxlength: 120 },
+  standardBatchSize: { type: String, required: true, default: "1.000", maxlength: 12 },
   normalizedName: { type: String, required: true, trim: true, lowercase: true, maxlength: 120 },
   materials: { type: [savedMixMaterialSchema], required: true }
 }, { timestamps: true });

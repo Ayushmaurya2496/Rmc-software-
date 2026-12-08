@@ -5,11 +5,13 @@
   if (!form) return;
 
   var preview = document.getElementById("previewDocument");
+  var bmcPreview = document.getElementById("bmcPreviewDocument");
   var printDocument = document.getElementById("printDocument");
   var message = document.getElementById("formMessage");
   var challanFields = document.getElementById("challanFields");
   var editButton = document.getElementById("editChallanButton");
   var newChallanButton = document.getElementById("newChallanButton");
+  var deliveryTypeButtons = document.querySelectorAll("button[data-delivery-type]");
   var previousChallanButton = document.getElementById("previousChallanButton");
   var nextChallanButton = document.getElementById("nextChallanButton");
   var deleteChallanButton = document.getElementById("deleteChallanButton");
@@ -29,6 +31,7 @@
   var navigationRequestId = 0;
   var saveFeedbackTimer;
   var fieldsLocked = false;
+  var isDummyMode = form.dataset.dummyMode === "true";
 
   deleteChallanButton.disabled = !form.dataset.recordId;
 
@@ -50,6 +53,68 @@
 
   var currentPreviewCompany = getPreviewCompany();
 
+  function displayBmcDate(value) {
+    if (!value) return "";
+    var parts = value.split("-");
+    return parts.length === 3 ? parts[2] + "-" + parts[1] + "-" + parts[0] : value;
+  }
+
+  function renderBmcPreview(values) {
+    var bmcValues = {
+      customer: values.customer,
+      siteAddress: [values.site, values.work].filter(Boolean).join(" "),
+      challanNo: values.challanNo,
+      date: displayBmcDate(values.date),
+      work: values.work,
+      pourLocation: values.pourLocation,
+      settingTime: values.settingTime,
+      driver: values.driver,
+      orderedQty: values.orderedQty,
+      vehicle: values.vehicle,
+      batchQty: values.batchQty,
+      grade: values.grade,
+      mixCode: values.actualGrade,
+      cement: values.cement,
+      slumpPlant: values.slumpPlant,
+      admixtureType: values.admixtureType,
+      mineralAdmixture: "",
+      admixtureName: values.admixtureName,
+      minCement: values.minCement,
+      wcRatio: values.wcRatio,
+      maxAgg: values.maxAgg,
+      plantExit: values.plantExit,
+      cumulativeQty: values.cumulativeQty,
+      temperature: values.temperature,
+      siteArrival: values.siteArrival,
+      siteExit: values.siteExit,
+      siteContact: values.bhai,
+      slumpSite: values.slumpSite,
+      pourTime: values.pourTime,
+      supplierAddition: values.supplierAddition,
+      buyerAddition: values.buyerAddition
+    };
+    Array.prototype.forEach.call(bmcPreview.querySelectorAll("[data-bmc-field]"), function (target) {
+      target.textContent = bmcValues[target.getAttribute("data-bmc-field")] || "";
+    });
+  }
+
+  function syncPrintDocument() {
+    var isBmc = form.dataset.deliveryType === "bmc";
+    var activePreview = isBmc ? bmcPreview : preview;
+    preview.hidden = isBmc;
+    bmcPreview.hidden = !isBmc;
+    printDocument.className = isBmc ? "bmc-challan" : "challan";
+    printDocument.innerHTML = activePreview.innerHTML;
+  }
+
+  function applyBmcDefaults(force) {
+    if (form.dataset.deliveryType !== "bmc") return;
+    var cementField = form.elements.namedItem("cement");
+    if (cementField && (force || !cementField.value.trim())) {
+      cementField.value = "53 OPC";
+    }
+  }
+
   function renderPreview(values, companyData) {
     Array.prototype.forEach.call(preview.querySelectorAll("[data-field]"), function (target) {
       var key = target.getAttribute("data-field");
@@ -64,10 +129,37 @@
       var key = field.getAttribute("data-company-field");
       field.textContent = companyData[key] || "";
     });
-    printDocument.innerHTML = preview.innerHTML;
+    renderBmcPreview(values);
+    syncPrintDocument();
+  }
+
+  function syncDummyFieldMirrors() {
+    if (!isDummyMode) return;
+    Array.prototype.forEach.call(form.querySelectorAll("[data-dummy-mirror]"), function (mirror) {
+      var field = form.elements.namedItem(mirror.dataset.dummyMirror);
+      if (field) mirror.value = field.value;
+    });
+  }
+
+  function initializeDummyFieldMirrors() {
+    if (!isDummyMode) return;
+    Array.prototype.forEach.call(form.querySelectorAll("[data-dummy-mirror]"), function (mirror) {
+      var field = form.elements.namedItem(mirror.dataset.dummyMirror);
+      if (!field) return;
+      mirror.addEventListener("input", function () {
+        field.value = mirror.value;
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      mirror.addEventListener("change", function () {
+        field.value = mirror.value;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+    });
+    syncDummyFieldMirrors();
   }
 
   function render() {
+    syncDummyFieldMirrors();
     var values = {};
     Array.prototype.forEach.call(form.elements, function (field) {
       if (field.name) values[field.name] = field.value;
@@ -126,6 +218,7 @@
   }
 
   async function refreshNavigation() {
+    if (isDummyMode) return;
     var requestId = ++navigationRequestId;
     var currentId = form.dataset.recordId;
     var url = "/api/challans/navigation";
@@ -191,7 +284,18 @@
     if (isIssued) overridePanel.hidden = true;
   }
 
+  function openChallanPrintDialog() {
+    render();
+    document.body.classList.toggle("printing-bmc", form.dataset.deliveryType === "bmc");
+    window.print();
+  }
+
   async function startNewChallan() {
+    if (isDummyMode) {
+      var selectedType = form.dataset.deliveryType || "commercial";
+      window.location.assign("/dummy-delivery?type=" + encodeURIComponent(selectedType));
+      return;
+    }
     newChallanButton.disabled = true;
     try {
       var response = await fetch("/api/challans/next-number");
@@ -425,6 +529,10 @@
   }
 
   async function saveDraft(syncSalesRegister) {
+    if (isDummyMode) {
+      showMessage("Dummy delivery records cannot be saved.", true);
+      return null;
+    }
     if (!form.reportValidity()) return null;
     var recordId = form.dataset.recordId;
     var url = recordId ? "/api/challans/" + encodeURIComponent(recordId) : "/api/challans";
@@ -455,6 +563,7 @@
   }
 
   async function saveChallanWithFeedback() {
+    if (isDummyMode) return;
     var button = document.getElementById("saveChallanButton");
     var label = button.querySelector(".save-button-label");
     if (!form.reportValidity() || button.disabled) return;
@@ -487,6 +596,10 @@
   }
 
   async function issueChallan() {
+    if (isDummyMode) {
+      await printChallan();
+      return;
+    }
     var saved = await saveDraft(false);
     if (!saved) return;
 
@@ -509,8 +622,7 @@
       setCumulative(result.challan.data.cumulativeQty);
       setStatus("Issued");
       showMessage("Challan issued and locked. Printing document…", false);
-      render();
-      window.print();
+      openChallanPrintDialog();
     } catch (error) {
       if (error.code === "OVER_ORDER_CONFIRMATION") {
         if (error.cumulativeQty !== undefined) setCumulative(error.cumulativeQty);
@@ -522,6 +634,7 @@
   }
 
   async function deleteCurrentChallan() {
+    if (isDummyMode) return;
     var recordId = form.dataset.recordId;
     if (!recordId || deleteChallanButton.disabled) return;
 
@@ -546,6 +659,12 @@
     var printButton = document.getElementById("printButton");
     if (!form.reportValidity()) return;
 
+    if (isDummyMode) {
+      showMessage("Opening dummy challan print dialog. This record will not be saved.", false);
+      openChallanPrintDialog();
+      return;
+    }
+
     if (form.dataset.status !== "Issued") {
       printButton.disabled = true;
       var saved = await saveDraft();
@@ -554,14 +673,18 @@
       showMessage("Challan saved. Opening print dialog…", false);
     }
 
-    render();
-    window.print();
+    openChallanPrintDialog();
   }
 
   function refreshCumulative() {
     window.clearTimeout(summaryTimer);
     var requestId = ++summaryRequestId;
     if (form.dataset.status === "Issued") return;
+    if (isDummyMode) {
+      document.getElementById("cumulativeQty").value = "";
+      render();
+      return;
+    }
     summaryTimer = window.setTimeout(async function () {
       var orderRef = document.getElementById("orderRef").value.trim();
       var batchQty = document.getElementById("batchQty").value.trim();
@@ -587,6 +710,10 @@
   }
 
   form.addEventListener("input", function (event) {
+    if (isDummyMode && event.target.name === "batchQty") {
+      var orderedQtyField = form.elements.namedItem("orderedQty");
+      if (orderedQtyField) orderedQtyField.value = event.target.value;
+    }
     render();
     if (event.target.name === "orderRef" || event.target.name === "batchQty") refreshCumulative();
   });
@@ -606,14 +733,17 @@
     if (nextControl) {
       nextControl.focus();
     } else {
-      document.getElementById(overridePanel.hidden ? "saveChallanButton" : "issueButton").focus();
+      var actionButtonId = isDummyMode || !overridePanel.hidden ? "issueButton" : "saveChallanButton";
+      document.getElementById(actionButtonId).focus();
     }
   });
 
   document.getElementById("saveChallanButton").addEventListener("click", saveChallanWithFeedback);
   deleteChallanButton.addEventListener("click", deleteCurrentChallan);
-  enableTextFieldSuggestions();
-  enableVehicleDriverAssociation();
+  if (!isDummyMode) {
+    enableTextFieldSuggestions();
+    enableVehicleDriverAssociation();
+  }
   newChallanButton.addEventListener("click", startNewChallan);
   previewCurrentChallanButton.addEventListener("click", render);
   previousChallanButton.addEventListener("click", function () { openNeighbor(previousChallanButton); });
@@ -624,6 +754,27 @@
   restoreCurrentPreviewButton.addEventListener("click", render);
   document.getElementById("issueButton").addEventListener("click", issueChallan);
   document.getElementById("printButton").addEventListener("click", printChallan);
+  initializeDummyFieldMirrors();
+  Array.prototype.forEach.call(deliveryTypeButtons, function (button) {
+    button.addEventListener("click", function () {
+      var selectedType = button.dataset.deliveryType;
+      form.dataset.deliveryType = selectedType;
+      applyBmcDefaults(selectedType === "bmc");
+      Array.prototype.forEach.call(deliveryTypeButtons, function (typeButton) {
+        var isSelected = typeButton === button;
+        typeButton.classList.toggle("is-selected", isSelected);
+        typeButton.setAttribute("aria-pressed", String(isSelected));
+      });
+      document.getElementById("deliveryTypeMessage").textContent =
+        selectedType === "bmc" ? "BMC selected." : "Commercial selected.";
+      render();
+      if (isDummyMode) {
+        var url = new URL(window.location.href);
+        url.searchParams.set("type", selectedType);
+        window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+      }
+    });
+  });
   editButton.addEventListener("click", function () {
     if (form.dataset.status === "Issued") return;
     setFieldsLocked(false, false);
@@ -632,7 +783,16 @@
   });
   if (form.dataset.status === "Issued") setStatus("Issued");
   else if (form.dataset.recordId) setFieldsLocked(true, false);
-  refreshNavigation();
+  if (!isDummyMode) refreshNavigation();
+  else {
+    setNavigation("", "");
+    navigationMessage.textContent = "Previous and Next are unavailable for unsaved dummy deliveries.";
+    navigationMessage.hidden = false;
+  }
+  applyBmcDefaults(false);
   render();
   if (form.dataset.status !== "Issued") refreshCumulative();
+  window.addEventListener("afterprint", function () {
+    document.body.classList.remove("printing-bmc");
+  });
 }());

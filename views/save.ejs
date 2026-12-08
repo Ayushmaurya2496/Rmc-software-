@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3f6f7">
-  <title>Save | RMC INFRA</title>
+  <title><%= activeType === 'mix' ? 'Mix Design | RMC INFRA' : 'Save | RMC INFRA' %></title>
   <link rel="stylesheet" href="/challn.css">
   <link rel="stylesheet" href="/save.css">
 </head>
@@ -23,8 +23,8 @@
   <main class="save-main" id="savePage" data-type="<%= activeType %>">
     <section class="save-intro">
       <div class="section-kicker">SAVED VALUES</div>
-      <h1>Save</h1>
-      <p>Review values used before or add a new Grade, Mix, or Vehicle for future forms.</p>
+      <h1><%= activeType === 'mix' ? 'Mix Design' : 'Save' %></h1>
+      <p><%= activeType === 'mix' ? 'Create and manage Mix designs, then select them while preparing a batch report.' : 'Review values used before or add a new Grade, Mix, or Vehicle for future forms.' %></p>
     </section>
 
     <nav class="save-categories" aria-label="Saved value categories">
@@ -47,9 +47,17 @@
       <% if (activeType === 'mix') { %>
         <section class="mix-saved-panel" aria-labelledby="latestSavedMixHeading">
           <div class="mix-panel-heading">
-            <h3 id="latestSavedMixHeading">Latest saved recipes</h3>
+            <h3 id="latestSavedMixHeading">Latest saved Mix designs</h3>
             <span id="savedMixesCount" aria-live="polite"></span>
           </div>
+          <form class="mix-filter-form" id="mixFilterForm">
+            <div class="field">
+              <label for="mixFilterInput">Filter saved Mix designs</label>
+              <input id="mixFilterInput" type="search" maxlength="120" placeholder="Mix, party, address, or date">
+            </div>
+            <button class="button button-primary" type="submit">Filter</button>
+            <button class="button button-secondary" type="button" id="clearMixFilter">Clear</button>
+          </form>
           <p class="save-list-message" id="savedMixesMessage" role="status" aria-live="polite">Loading saved mixes…</p>
           <div class="save-table-scroll mix-saved-scroll" id="savedMixesTableWrap" hidden>
             <table class="save-table mix-save-table">
@@ -60,8 +68,10 @@
                   <th>Date</th>
                   <th>Time</th>
                   <th>Mix</th>
+                  <th>Std Batch Size (m³)</th>
                   <th>Materials</th>
                   <th>Use</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody id="savedMixesBody"></tbody>
@@ -72,8 +82,8 @@
 
         <section class="mix-create-panel" aria-labelledby="createMixHeading">
           <div>
-            <h3 id="createMixHeading">Create recipe</h3>
-            <p>Create a blank recipe, locate an existing one, or copy a selected recipe as a new record.</p>
+            <h3 id="createMixHeading">Mix Design tools</h3>
+            <p>Create, locate, edit, delete, or copy a design. Saved designs are available in the batch recipe field.</p>
           </div>
           <button class="button button-primary mix-create-button" type="button" id="createSavedOptionButton">Create New</button>
           <div class="mix-create-options" id="mixCreateOptions" hidden>
@@ -125,6 +135,11 @@
           <div class="field mix-name-field">
             <label for="savedMixName">Mix</label>
             <input id="savedMixName" name="mixName" maxlength="120" required>
+          </div>
+          <div class="field mix-name-field">
+            <label for="savedMixStandardBatchSize">Std Batch Size (m³)</label>
+            <input id="savedMixStandardBatchSize" name="standardBatchSize" type="number" min="0.001" max="99999999" step="0.001" value="1.000" required>
+            <small class="field-hint">Material quantities are saved for this batch size and converted to per-m³ recipe values when selected in a batch.</small>
           </div>
           <h4 class="mix-material-heading">Materials</h4>
           <div class="mix-material-grid">

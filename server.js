@@ -26,6 +26,10 @@ const {
 } = require("./lib/vehicleDrivers");
 const { parseChallanPayload } = require("./lib/challanValidation");
 const { INGREDIENTS: BATCH_INGREDIENTS, parseBatchPayload } = require("./lib/batchValidation");
+const {
+  calculateRecipeFromTargets,
+  calculateTargetsFromRecipes
+} = require("./lib/batchCalculations");
 const { parseSavedMix } = require("./lib/savedMixes");
 const { getColumnValues, mapRowMetadata, queryRegister } = require("./lib/registerQuery");
 mongoose.connect(process.env.MONGODB_URI)
@@ -593,6 +597,17 @@ app.get("/issue-challan", requireDatabase, async (req, res, next) => {
     challan: { challanNo: "", date: getCurrentPlantDate() },
     recordId: "",
     status: "Draft"
+  });
+});
+
+app.get("/dummy-delivery", (req, res) => {
+  const dummyType = req.query.type === "bmc" ? "bmc" : "commercial";
+  res.render("dummy-delivery", {
+    company,
+    challan: { challanNo: "", date: getCurrentPlantDate() },
+    recordId: "",
+    status: "Draft",
+    dummyType
   });
 });
 
@@ -1347,6 +1362,28 @@ app.get("/api/batches/search", requireDatabase, async (req, res, next) => {
   }
 });
 
+app.post("/api/batches/calculate-recipe", (req, res) => {
+  try {
+    return res.json(calculateRecipeFromTargets(req.body));
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message, fields: error.fields });
+    }
+    return sendApiError(res, error);
+  }
+});
+
+app.post("/api/batches/calculate-targets", (req, res) => {
+  try {
+    return res.json(calculateTargetsFromRecipes(req.body));
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ error: error.message, fields: error.fields });
+    }
+    return sendApiError(res, error);
+  }
+});
+
 app.get("/api/batches/navigation", requireDatabase, async (req, res, next) => {
   try {
     const currentId = typeof req.query.currentId === "string" ? req.query.currentId.trim() : "";
@@ -1411,7 +1448,22 @@ app.put("/api/batches/:challanId", requireDatabase, async (req, res) => {
       return res.status(400).json({ error: "Save a Batch No. on the challan before saving its batch report." });
     }
 
-    const data = parseBatchPayload(req.body && req.body.data);
+    const batchPayload = req.body && req.body.data;
+    const sourceIngredients = batchPayload && Array.isArray(batchPayload.ingredients)
+      ? batchPayload.ingredients
+      : [];
+    const generatedTargets = calculateTargetsFromRecipes({
+      batchSize: batchPayload && batchPayload.header && batchPayload.header.batchSize,
+      recipes: sourceIngredients.map((ingredient) => ({
+        name: ingredient && ingredient.name,
+        value: ingredient && ingredient.recipe
+      }))
+    });
+    const data = parseBatchPayload(Object.assign({}, batchPayload, {
+      ingredients: sourceIngredients.map((ingredient, index) => Object.assign({}, ingredient, {
+        target: generatedTargets.targets[index].value
+      }))
+    }));
     const batch = await Batch.findOneAndUpdate(
       { challanId: challan._id },
       { $set: { data } },
@@ -1811,7 +1863,9 @@ app.get("/api/saved-mixes", requireDatabase, async (req, res, next) => {
       filter.$or = [
         { mixName: expression },
         { party: expression },
-        { address: expression }
+        { address: expression },
+        { date: expression },
+        { time: expression }
       ];
     }
     const pageSize = 30;
@@ -1832,8 +1886,36 @@ app.get("/api/saved-mixes", requireDatabase, async (req, res, next) => {
         date: mix.date,
         time: mix.time,
         mixName: mix.mixName,
+        standardBatchSize: mix.standardBatchSize || "1.000",
         materials: mix.materials
       }))
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/saved-mixes/by-name", requireDatabase, async (req, res, next) => {
+  try {
+    const mixName = typeof req.query.mixName === "string" ? req.query.mixName.trim() : "";
+    if (!mixName || mixName.length > 120) {
+      return res.status(400).json({ error: "Enter a Mix name of 120 characters or fewer." });
+    }
+    const mix = await SavedMix.findOne({
+      normalizedName: mixName.toLocaleLowerCase("en-US")
+    }).sort({ date: -1, createdAt: -1 }).lean();
+    if (!mix) return res.json({ mix: null });
+    return res.json({
+      mix: {
+        id: String(mix._id),
+        party: mix.party,
+        address: mix.address,
+        date: mix.date,
+        time: mix.time,
+        mixName: mix.mixName,
+        standardBatchSize: mix.standardBatchSize || "1.000",
+        materials: mix.materials
+      }
     });
   } catch (error) {
     return next(error);
@@ -1855,9 +1937,54 @@ app.post("/api/saved-mixes", requireDatabase, async (req, res) => {
         date: mix.date,
         time: mix.time,
         mixName: mix.mixName,
+        standardBatchSize: mix.standardBatchSize,
         materials: mix.materials
       }
     });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
+});
+
+app.put("/api/saved-mixes/:id", requireDatabase, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Mix design." });
+    }
+    const parsed = parseSavedMix(req.body);
+    if (!parsed.ok) {
+      return res.status(400).json({ error: "The saved Mix details are invalid.", fields: parsed.errors });
+    }
+    const mix = await SavedMix.findByIdAndUpdate(req.params.id, parsed.data, {
+      new: true,
+      runValidators: true
+    });
+    if (!mix) return res.status(404).json({ error: "Saved Mix design not found." });
+    return res.json({
+      mix: {
+        id: String(mix._id),
+        party: mix.party,
+        address: mix.address,
+        date: mix.date,
+        time: mix.time,
+        mixName: mix.mixName,
+        standardBatchSize: mix.standardBatchSize,
+        materials: mix.materials
+      }
+    });
+  } catch (error) {
+    return sendApiError(res, error);
+  }
+});
+
+app.delete("/api/saved-mixes/:id", requireDatabase, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: "Choose a valid saved Mix design." });
+    }
+    const mix = await SavedMix.findByIdAndDelete(req.params.id);
+    if (!mix) return res.status(404).json({ error: "Saved Mix design not found." });
+    return res.json({ deleted: true });
   } catch (error) {
     return sendApiError(res, error);
   }

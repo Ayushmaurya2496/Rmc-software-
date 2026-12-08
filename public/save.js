@@ -407,6 +407,9 @@
     var countMessage = document.getElementById("savedMixesCount");
     var tableWrap = document.getElementById("savedMixesTableWrap");
     var tableBody = document.getElementById("savedMixesBody");
+    var filterForm = document.getElementById("mixFilterForm");
+    var filterInput = document.getElementById("mixFilterInput");
+    var clearFilterButton = document.getElementById("clearMixFilter");
     var locatorPanel = document.getElementById("mixLocatorPanel");
     var locatorForm = document.getElementById("locateMixForm");
     var locatorInput = document.getElementById("locateMixSearch");
@@ -423,9 +426,11 @@
     var locateHasMore = false;
     var locating = false;
     var locateQuery = "";
+    var mixFilter = "";
+    var editingMixId = "";
 
-    heading.textContent = "Saved Mix recipes";
-    description.textContent = "Browse the latest recipes, load older ones by scrolling, or create a new recipe.";
+    heading.textContent = "Saved Mix designs";
+    description.textContent = "Filter, use, edit, or delete saved Mix designs. Create a new design or save a copy.";
 
     function showFormMessage(text, isError) {
       formMessage.textContent = text || "";
@@ -481,7 +486,14 @@
       pageMixes.forEach(function (mix) {
         var row = document.createElement("tr");
         row.dataset.mixId = mix.id;
-        [mix.party, mix.address, mix.date, mix.time, mix.mixName].forEach(function (value) {
+        [
+          mix.party,
+          mix.address,
+          mix.date,
+          mix.time,
+          mix.mixName,
+          mix.standardBatchSize || "1.000"
+        ].forEach(function (value) {
           var cell = document.createElement("td");
           cell.textContent = value || "—";
           row.appendChild(cell);
@@ -505,6 +517,29 @@
         });
         actionCell.appendChild(selectButton);
         row.appendChild(actionCell);
+
+        var managementCell = document.createElement("td");
+        var managementActions = document.createElement("div");
+        managementActions.className = "mix-row-actions";
+        var editButton = document.createElement("button");
+        editButton.className = "button button-secondary";
+        editButton.type = "button";
+        editButton.textContent = "Edit";
+        editButton.addEventListener("click", function () {
+          openMixForm(mix, "edit");
+        });
+        managementActions.appendChild(editButton);
+
+        var deleteButton = document.createElement("button");
+        deleteButton.className = "button button-secondary";
+        deleteButton.type = "button";
+        deleteButton.textContent = "Delete";
+        deleteButton.addEventListener("click", function () {
+          deleteMix(mix);
+        });
+        managementActions.appendChild(deleteButton);
+        managementCell.appendChild(managementActions);
+        row.appendChild(managementCell);
         tableBody.appendChild(row);
       });
       updateSelectedRows();
@@ -538,7 +573,8 @@
         loadMessage.classList.remove("is-error");
       }
       try {
-        var response = await fetch("/api/saved-mixes?skip=" + nextSkip);
+        var response = await fetch("/api/saved-mixes?skip=" + nextSkip +
+          "&search=" + encodeURIComponent(mixFilter));
         var result = await responseJson(response);
         mixes = reset ? result.mixes : mixes.concat(result.mixes);
         nextSkip = result.nextSkip;
@@ -547,7 +583,9 @@
         countMessage.textContent = mixes.length + (hasMore ? " recipes loaded" : " recipes");
         tableWrap.hidden = mixes.length === 0;
         listMessage.hidden = mixes.length > 0;
-        listMessage.textContent = mixes.length ? "" : "No saved recipes yet. Use Create New to add one.";
+        listMessage.textContent = mixes.length
+          ? ""
+          : mixFilter ? "No saved Mix designs match this filter." : "No saved Mix designs yet. Use Create New to add one.";
         loadMessage.textContent = hasMore
           ? "Scroll down inside this list to load more."
           : mixes.length ? "All saved recipes are loaded." : "";
@@ -571,10 +609,17 @@
     function openMixForm(sourceMix, mode) {
       form.reset();
       saveMode = mode;
+      editingMixId = mode === "edit" && sourceMix ? sourceMix.id : "";
       if (sourceMix) {
         document.getElementById("savedMixParty").value = sourceMix.party || "";
         document.getElementById("savedMixAddress").value = sourceMix.address || "";
         document.getElementById("savedMixName").value = sourceMix.mixName || "";
+        document.getElementById("savedMixStandardBatchSize").value =
+          sourceMix.standardBatchSize || "1.000";
+        if (mode === "edit") {
+          document.getElementById("savedMixDate").value = sourceMix.date || "";
+          document.getElementById("savedMixTime").value = sourceMix.time || "";
+        }
         var materialsByName = new Map((sourceMix.materials || []).map(function (material) {
           return [material.name, material.value];
         }));
@@ -582,9 +627,13 @@
           input.value = materialsByName.get(input.dataset.material) || "";
         });
       }
-      setCurrentDateTime();
-      formTitle.textContent = mode === "copy" ? "Save as new recipe" : "New recipe";
-      saveButton.textContent = mode === "copy" ? "Save as New" : "Save recipe";
+      if (mode !== "edit") setCurrentDateTime();
+      formTitle.textContent = mode === "copy"
+        ? "Save as new Mix design"
+        : mode === "edit" ? "Edit Mix design" : "New Mix design";
+      saveButton.textContent = mode === "copy"
+        ? "Save as New"
+        : mode === "edit" ? "Update Mix design" : "Save Mix design";
       form.hidden = false;
       createOptions.hidden = true;
       locatorPanel.hidden = true;
@@ -598,6 +647,22 @@
       form.hidden = true;
       showFormMessage("");
       saveMode = "new";
+      editingMixId = "";
+    }
+
+    async function deleteMix(mix) {
+      if (!window.confirm("Delete Mix design " + mix.mixName + " for " + mix.party + "?")) return;
+      try {
+        var response = await fetch("/api/saved-mixes/" + encodeURIComponent(mix.id), {
+          method: "DELETE"
+        });
+        await responseJson(response);
+        if (selectedMix && selectedMix.id === mix.id) selectedMix = null;
+        if (await loadMixPage(true)) showActionMessage("Mix design deleted.");
+        else showActionMessage("Mix design deleted, but the list could not refresh.", true);
+      } catch (error) {
+        showActionMessage("Unable to delete Mix design: " + error.message, true);
+      }
     }
 
     async function loadLocatePage(reset) {
@@ -696,6 +761,18 @@
       loadLocatePage(false);
     });
 
+    filterForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      mixFilter = filterInput.value.trim();
+      loadMixPage(true);
+    });
+
+    clearFilterButton.addEventListener("click", function () {
+      filterInput.value = "";
+      mixFilter = "";
+      loadMixPage(true);
+    });
+
     document.getElementById("savedMixesTableWrap").addEventListener("scroll", function (event) {
       var list = event.currentTarget;
       if (list.scrollTop + list.clientHeight >= list.scrollHeight - 100) {
@@ -723,13 +800,18 @@
         date: document.getElementById("savedMixDate").value,
         time: document.getElementById("savedMixTime").value,
         mixName: document.getElementById("savedMixName").value,
+        standardBatchSize: document.getElementById("savedMixStandardBatchSize").value,
         materials: materials
       };
+      var isEditing = saveMode === "edit";
       saveButton.disabled = true;
-      showFormMessage(saveMode === "copy" ? "Saving as a new recipe…" : "Saving new recipe…");
+      showFormMessage(saveMode === "copy"
+        ? "Saving as a new Mix design…"
+        : isEditing ? "Updating Mix design…" : "Saving Mix design…");
       try {
-        var response = await fetch("/api/saved-mixes", {
-          method: "POST",
+        var url = "/api/saved-mixes" + (isEditing ? "/" + encodeURIComponent(editingMixId) : "");
+        var response = await fetch(url, {
+          method: isEditing ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
         });
@@ -737,8 +819,11 @@
         var savedAsNew = saveMode === "copy";
         closeMixForm();
         selectedMix = null;
-        await loadMixPage(true);
-        showActionMessage(savedAsNew ? "Recipe saved as new." : "New recipe saved.");
+        var refreshed = await loadMixPage(true);
+        var successText = savedAsNew
+          ? "Mix design saved as new."
+          : isEditing ? "Mix design updated." : "Mix design saved.";
+        showActionMessage(refreshed ? successText : successText + " The list could not refresh.", !refreshed);
       } catch (error) {
         showFormMessage(error.message, true);
       } finally {

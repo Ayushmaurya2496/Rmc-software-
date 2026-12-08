@@ -4,6 +4,11 @@
   var batchForm = document.getElementById("batchForm");
   var challanForm = document.getElementById("challanForm");
   if (!batchForm || !challanForm) return;
+  var isDummyMode = challanForm.dataset.dummyMode === "true";
+  var batchSizeLookup = window.batchSizeLookup &&
+    typeof window.batchSizeLookup.getForProductionQty === "function"
+    ? window.batchSizeLookup
+    : null;
 
   var ingredientNames = [
     "R/SAND", "C/SAND", "10MM", "20MM", "Agg5", "Agg6", "Cem1", "CGBS",
@@ -15,10 +20,24 @@
     "C1CoI", "C2CoI", "C3CoI", "C4CoI", "C5CoI", "W1.Co",
     "W2.Co", "Si.Co", "Adm11.Co", "Adm12.Co", "Adm21.Co", "Adm22.Co"
   ];
-  var actualRowCount = 6;
+  var actualRowCount = 12;
   var correctionRowCount = 4;
   var message = document.getElementById("batchMessage");
+  var batchSizeHint = document.querySelector("#batchSize + small");
+  if (!batchSizeLookup) {
+    console.error("The batch-size lookup script is unavailable.");
+    if (batchSizeHint) {
+      batchSizeHint.textContent = "Automatic lookup unavailable; enter Batch Size manually.";
+    }
+  }
   var saveButton = document.getElementById("saveBatchButton");
+  var selectSavedMixButton = document.getElementById("selectSavedMixButton");
+  var generateRecipeButton = document.getElementById("generateRecipeButton");
+  var savedMixPicker = document.getElementById("savedMixPicker");
+  var closeSavedMixPickerButton = document.getElementById("closeSavedMixPicker");
+  var savedMixPickerSearch = document.getElementById("savedMixPickerSearch");
+  var savedMixPickerMessage = document.getElementById("savedMixPickerMessage");
+  var savedMixPickerList = document.getElementById("savedMixPickerList");
   var printButton = document.getElementById("printBatchButton");
   var batchPreviewDocument = document.getElementById("batchPreviewDocument");
   var batchPreviewBatchNo = document.getElementById("batchPreviewBatchNo");
@@ -37,6 +56,13 @@
   var batchLoadRequestId = 0;
   var batchPreviewRequestId = 0;
   var batchNavigationRequestId = 0;
+  var targetCalculationRequestId = 0;
+  var targetCalculationPending = false;
+  var targetCalculationFailed = false;
+  var savedMixRequestId = 0;
+  var savedMixPickerRequestId = 0;
+  var targetCalculationTimer = null;
+  var savedMixPickerRecords = [];
   var batchPreviewScheduled = false;
   var batchPreviewRecord = null;
   function makeCell(tagName, text, className) {
@@ -72,7 +98,7 @@
     for (var batchIndex = 0; batchIndex < actualRowCount; batchIndex += 1) {
       rowLabels.push("Batch " + (batchIndex + 1));
     }
-    rowLabels.push("Total Act.", "Total Tar.");
+    rowLabels.push("Total", "Act.", "Tar.");
     rowLabels.forEach(function (rowLabel, rowIndex) {
       var row = document.createElement("tr");
       row.appendChild(makeCell("th", rowLabel));
@@ -84,16 +110,19 @@
         else if (rowIndex < 2 + actualRowCount) {
           type = "actual";
           inputRow = rowIndex - 2;
-        } else if (rowIndex === 2 + actualRowCount) type = "totalActual";
+        } else if (rowIndex === 2 + actualRowCount) type = "totalHeading";
+        else if (rowIndex === 3 + actualRowCount) type = "totalActual";
         else type = "totalTarget";
-        var input = makeReadingInput({
-          ingredientIndex: ingredientIndex,
-          readingType: type,
-          rowIndex: inputRow,
-          label: rowLabel + " " + name
-        });
         var cell = document.createElement("td");
-        cell.appendChild(input);
+        if (type !== "totalHeading") {
+          var input = makeReadingInput({
+            ingredientIndex: ingredientIndex,
+            readingType: type,
+            rowIndex: inputRow,
+            label: rowLabel + " " + name
+          });
+          cell.appendChild(input);
+        }
         row.appendChild(cell);
       });
       body.appendChild(row);
@@ -120,7 +149,11 @@
         input.autocomplete = "off";
         input.dataset.correctionIndex = correctionIndex;
         input.dataset.rowIndex = rowIndex;
+        input.value = "0.0";
         input.setAttribute("aria-label", name + " reading " + (rowIndex + 1));
+        input.addEventListener("blur", function () {
+          if (!input.value.trim()) input.value = "0.0";
+        });
         var cell = document.createElement("td");
         cell.appendChild(input);
         row.appendChild(cell);
@@ -134,20 +167,38 @@
     return field ? field.value.trim() : "";
   }
 
+  function correctionReadingValue(value) {
+    var reading = value === undefined || value === null ? "" : String(value).trim();
+    return !reading || Number(reading) === 0 ? "0.0" : reading;
+  }
+
   function setValue(name, value) {
     var field = batchForm.elements.namedItem(name);
     if (field) field.value = value || "";
   }
 
-  function syncFromChallan() {
+  function syncFromChallan(forceBatchSize) {
+    var productionQty = challanValue("batchQty");
     setValue("batchNo", challanValue("batchNo"));
     setValue("customerName", challanValue("customer"));
     setValue("siteAddress", challanValue("site"));
     setValue("truckDriver", challanValue("driver"));
-    setValue("productionQty", challanValue("batchQty"));
+    setValue("productionQty", productionQty);
     setValue("totalOrderedQty", challanValue("orderedQty"));
-    setValue("withThisLoad", challanValue("batchQty"));
+    setValue("withThisLoad", productionQty);
     setValue("truckNo", challanValue("vehicle"));
+
+    var batchSizeField = batchForm.elements.namedItem("batchSize");
+    if (batchSizeLookup && (forceBatchSize || !batchSizeField.value.trim())) {
+      var mappedBatchSize = batchSizeLookup.getForProductionQty(productionQty);
+      var previousBatchSize = batchSizeField.value;
+      if (mappedBatchSize || forceBatchSize) {
+        batchSizeField.value = mappedBatchSize;
+        if (previousBatchSize !== mappedBatchSize) {
+          batchSizeField.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    }
 
     if (!batchForm.elements.namedItem("batchDate").value) {
       setValue("batchDate", challanValue("date"));
@@ -161,8 +212,11 @@
   }
 
   function clearBatchReadings() {
-    batchForm.querySelectorAll("[data-ingredient-index], [data-correction-index]").forEach(function (input) {
+    batchForm.querySelectorAll("[data-ingredient-index]").forEach(function (input) {
       input.value = "";
+    });
+    batchForm.querySelectorAll("[data-correction-index]").forEach(function (input) {
+      input.value = "0.0";
     });
     [
       "batchDate", "batchStartTime", "plantSerialNo", "batchEndTime",
@@ -172,20 +226,111 @@
     });
   }
 
+  function hasCompleteRecipe() {
+    var batchSize = batchForm.elements.namedItem("batchSize").value.trim();
+    if (!/^\d{1,8}(?:\.\d{1,4})?$/.test(batchSize) || Number(batchSize) <= 0) return false;
+    var recipes = ingredientNames.map(function (_, index) {
+      var input = batchForm.querySelector(
+        "[data-ingredient-index='" + index + "'][data-reading-type='recipe']"
+      );
+      return input && /^\d{1,8}(?:\.\d{1,3})?$/.test(input.value.trim())
+        ? Number(input.value.trim())
+        : null;
+    });
+    return recipes.every(function (value) { return value !== null; }) &&
+      recipes.some(function (value) { return value > 0; });
+  }
+
+  function scheduleTargetGeneration() {
+    targetCalculationRequestId += 1;
+    var requestId = targetCalculationRequestId;
+    window.clearTimeout(targetCalculationTimer);
+    if (!hasCompleteRecipe()) {
+      targetCalculationPending = false;
+      targetCalculationFailed = false;
+      batchForm.querySelectorAll("[data-reading-type='target']").forEach(function (input) {
+        input.value = "";
+      });
+      updateAvailability();
+      scheduleBatchPreview();
+      return;
+    }
+
+    targetCalculationPending = true;
+    targetCalculationFailed = false;
+    updateAvailability();
+    targetCalculationTimer = window.setTimeout(async function () {
+      try {
+        var recipes = ingredientNames.map(function (name, index) {
+          var input = batchForm.querySelector(
+            "[data-ingredient-index='" + index + "'][data-reading-type='recipe']"
+          );
+          return { name: name, value: input ? input.value : "" };
+        });
+        var response = await fetch("/api/batches/calculate-targets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            batchSize: batchForm.elements.namedItem("batchSize").value,
+            recipes: recipes
+          })
+        });
+        var result = await responseJson(response);
+        if (requestId !== targetCalculationRequestId) return;
+        targetCalculationPending = false;
+        result.targets.forEach(function (target, index) {
+          var input = batchForm.querySelector(
+            "[data-ingredient-index='" + index + "'][data-reading-type='target']"
+          );
+          if (input) input.value = target.value;
+        });
+        updateAvailability();
+        showMessage("Target values updated from Recipe × Batch Size.", false);
+        scheduleBatchPreview();
+      } catch (error) {
+        if (requestId === targetCalculationRequestId) {
+          targetCalculationPending = false;
+          targetCalculationFailed = true;
+          batchForm.querySelectorAll("[data-reading-type='target']").forEach(function (input) {
+            input.value = "";
+          });
+          updateAvailability();
+          showMessage("Unable to recalculate targets: " + error.message, true);
+          scheduleBatchPreview();
+        }
+      }
+    }, 250);
+  }
+
   function updateAvailability() {
-    var hasChallan = Boolean(batchForm.dataset.challanId);
+    var hasChallan = isDummyMode || Boolean(batchForm.dataset.challanId);
     var hasBatchNo = Boolean(challanValue("batchNo"));
     var enabled = hasChallan && hasBatchNo;
-    saveButton.disabled = !enabled;
-    printButton.disabled = !enabled;
+    var recipeReady = hasCompleteRecipe();
+    var calculationBlocked = targetCalculationPending || (isDummyMode && targetCalculationFailed);
+    saveButton.disabled = !enabled || !recipeReady || calculationBlocked;
+    printButton.disabled = !enabled || !recipeReady || calculationBlocked;
     if (!hasChallan) {
       message.textContent = "Save the challan first. Batch reports are saved against the currently open challan.";
       message.classList.add("is-error");
     } else if (!hasBatchNo) {
-      message.textContent = "Enter and save a Batch No. in the challan section before generating its batch report.";
+      message.textContent = isDummyMode
+        ? "Enter a sample Batch No. in the challan section before printing the batch report."
+        : "Enter and save a Batch No. in the challan section before generating its batch report.";
+      message.classList.add("is-error");
+    } else if (!recipeReady) {
+      message.textContent = "Enter a positive batch size and every Recipe per m³ value before preparing the batch. Use 0 for unused materials.";
+      message.classList.add("is-error");
+    } else if (targetCalculationPending) {
+      message.textContent = "Updating target values…";
+      message.classList.remove("is-error");
+      message.classList.remove("is-success");
+    } else if (isDummyMode && targetCalculationFailed) {
+      message.textContent = "Target calculation failed. Check the connection, then edit a Recipe or Batch Size value to retry.";
       message.classList.add("is-error");
     } else if (message.textContent.indexOf("Save the challan first.") === 0 ||
-      message.textContent.indexOf("Enter and save a Batch No.") === 0) {
+      message.textContent.indexOf("Enter and save a Batch No.") === 0 ||
+      message.textContent.indexOf("Enter a positive batch size") === 0) {
       showMessage("");
     }
   }
@@ -217,7 +362,7 @@
     var corrections = correctionNames.map(function (name, index) {
       var correction = { name: name, readings: [] };
       batchForm.querySelectorAll("[data-correction-index='" + index + "']").forEach(function (input) {
-        correction.readings[Number(input.dataset.rowIndex)] = input.value;
+        correction.readings[Number(input.dataset.rowIndex)] = correctionReadingValue(input.value);
       });
       return correction;
     });
@@ -239,7 +384,8 @@
     });
     (data.corrections || []).forEach(function (correction, index) {
       batchForm.querySelectorAll("[data-correction-index='" + index + "']").forEach(function (input) {
-        input.value = (correction.readings || [])[Number(input.dataset.rowIndex)] || "";
+        var reading = (correction.readings || [])[Number(input.dataset.rowIndex)];
+        input.value = correctionReadingValue(reading);
       });
     });
   }
@@ -269,7 +415,10 @@
       if (requestId !== batchLoadRequestId || challanId !== batchForm.dataset.challanId) return;
       if (result.batch) {
         fillPayload(result.batch.data);
+        targetCalculationPending = false;
+        targetCalculationFailed = false;
         syncFromChallan();
+        updateAvailability();
         renderBatchPreview();
         showMessage("Saved batch report loaded for this challan.", false);
       }
@@ -280,6 +429,7 @@
   }
 
   async function loadSavedMixOptions() {
+    if (isDummyMode) return;
     try {
       var response = await fetch("/api/saved-options?type=mix");
       var result = await responseJson(response);
@@ -289,15 +439,172 @@
         element.value = option.value;
         mixSuggestions.appendChild(element);
       });
-      mixSuggestionsMessage.textContent = "";
+      mixSuggestionsMessage.textContent = "Select a saved Mix design to load its Recipe per m³ values.";
     } catch (error) {
       mixSuggestionsMessage.textContent = "Unable to load saved mix options: " + error.message;
     }
   }
 
+  function renderSavedMixPickerOptions() {
+    var query = savedMixPickerSearch.value.trim().toLocaleLowerCase();
+    var matches = savedMixPickerRecords.filter(function (mix) {
+      return [
+        mix.mixName,
+        mix.party,
+        mix.address,
+        mix.date,
+        mix.time
+      ].some(function (value) {
+        return String(value || "").toLocaleLowerCase().includes(query);
+      });
+    });
+    savedMixPickerList.replaceChildren();
+    matches.forEach(function (mix) {
+      var option = document.createElement("button");
+      option.className = "saved-mix-choice";
+      option.type = "button";
+
+      var title = document.createElement("span");
+      title.className = "saved-mix-choice-title";
+      title.textContent = mix.mixName + " · " + (mix.standardBatchSize || "1.000") + " m³";
+      option.appendChild(title);
+
+      var details = document.createElement("span");
+      details.className = "saved-mix-choice-meta";
+      details.textContent = [mix.party, mix.address, mix.date, mix.time].filter(Boolean).join(" · ");
+      option.appendChild(details);
+
+      var materials = document.createElement("span");
+      materials.className = "saved-mix-choice-materials";
+      materials.textContent = (mix.materials || [])
+        .filter(function (material) { return material.value; })
+        .map(function (material) { return material.name + ": " + material.value; })
+        .join(" · ") || "No material quantities";
+      option.appendChild(materials);
+
+      option.addEventListener("click", function () {
+        applySavedMixToBatch(mix);
+        closeSavedMixPicker();
+      });
+      savedMixPickerList.appendChild(option);
+    });
+    savedMixPickerMessage.classList.remove("is-error");
+    if (!savedMixPickerRecords.length) {
+      savedMixPickerMessage.textContent = "No saved Mix designs are available.";
+    } else {
+      savedMixPickerMessage.textContent = matches.length
+        ? matches.length + (matches.length === 1 ? " Mix design found." : " Mix designs found.")
+        : "No Mix designs match this filter.";
+    }
+  }
+
+  function closeSavedMixPicker() {
+    savedMixPicker.hidden = true;
+    savedMixPickerRequestId += 1;
+    selectSavedMixButton.focus();
+  }
+
+  async function openSavedMixPicker() {
+    var requestId = ++savedMixPickerRequestId;
+    savedMixPicker.hidden = false;
+    savedMixPickerSearch.value = "";
+    savedMixPickerSearch.disabled = false;
+    savedMixPickerList.replaceChildren();
+    savedMixPickerMessage.classList.remove("is-error");
+    savedMixPickerMessage.textContent = "Loading saved Mix designs…";
+    closeSavedMixPickerButton.focus();
+    try {
+      var mixes = [];
+      var skip = 0;
+      var hasMore = true;
+      while (hasMore) {
+        var response = await fetch("/api/saved-mixes?skip=" + skip);
+        var result = await responseJson(response);
+        mixes = mixes.concat(result.mixes);
+        hasMore = result.hasMore;
+        if (hasMore && (!Number.isSafeInteger(result.nextSkip) ||
+          result.nextSkip <= skip || result.nextSkip > 10000000)) {
+          throw new Error("The saved Mix list returned an invalid page offset.");
+        }
+        skip = result.nextSkip;
+        if (hasMore) {
+          savedMixPickerMessage.textContent = "Loading saved Mix designs… " + mixes.length + " loaded.";
+        }
+        if (requestId !== savedMixPickerRequestId) return;
+      }
+      if (requestId !== savedMixPickerRequestId) return;
+      savedMixPickerRecords = mixes;
+      renderSavedMixPickerOptions();
+      closeSavedMixPickerButton.focus();
+    } catch (error) {
+      if (requestId !== savedMixPickerRequestId) return;
+      savedMixPickerMessage.textContent = "Unable to load saved Mix designs: " + error.message;
+      savedMixPickerMessage.classList.add("is-error");
+      savedMixPickerSearch.disabled = true;
+    }
+  }
+
+  function applySavedMixToBatch(mix) {
+    var recipeNameField = batchForm.elements.namedItem("recipeName");
+    var batchSizeField = batchForm.elements.namedItem("batchSize");
+    var standardBatchSize = Number(mix.standardBatchSize || "1.000");
+    if (!Number.isFinite(standardBatchSize) || standardBatchSize <= 0) standardBatchSize = 1;
+
+    recipeNameField.value = mix.mixName || "";
+    batchSizeField.value = (batchSizeLookup
+      ? batchSizeLookup.getForProductionQty(batchForm.elements.namedItem("productionQty").value)
+      : "") || mix.standardBatchSize || "1.000";
+    recipeNameField.dispatchEvent(new Event("input", { bubbles: true }));
+    batchSizeField.dispatchEvent(new Event("input", { bubbles: true }));
+
+    var materialValues = new Map((mix.materials || []).map(function (material) {
+      return [material.name, material.value];
+    }));
+    ingredientNames.forEach(function (name, index) {
+      var input = batchForm.querySelector(
+        "[data-ingredient-index='" + index + "'][data-reading-type='recipe']"
+      );
+      if (!input) return;
+      var value = materialValues.get(name) || "";
+      input.value = value
+        ? (Number(value) / standardBatchSize).toFixed(3).replace(/\.?0+$/, "")
+        : "0";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    mixSuggestionsMessage.textContent =
+      "Loaded " + mix.mixName + " and its Recipe per m³ values. Targets are recalculating.";
+  }
+
+  async function loadSelectedSavedMix() {
+    var recipeNameField = batchForm.elements.namedItem("recipeName");
+    var mixName = recipeNameField.value.trim();
+    if (!mixName) return;
+    var requestId = ++savedMixRequestId;
+    try {
+      var response = await fetch("/api/saved-mixes/by-name?mixName=" + encodeURIComponent(mixName));
+      var result = await responseJson(response);
+      if (requestId !== savedMixRequestId ||
+        recipeNameField.value.trim().toLocaleLowerCase() !== mixName.toLocaleLowerCase() ||
+        !result.mix) return;
+      applySavedMixToBatch(result.mix);
+    } catch (error) {
+      if (requestId === savedMixRequestId) {
+        mixSuggestionsMessage.textContent = "Unable to load the selected Mix design: " + error.message;
+      }
+    }
+  }
+
   async function saveBatch() {
+    if (isDummyMode) {
+      showMessage("Dummy batch reports cannot be saved.", true);
+      return false;
+    }
     if (!batchForm.dataset.challanId || !challanValue("batchNo")) {
       updateAvailability();
+      return false;
+    }
+    if (targetCalculationPending) {
+      showMessage("Wait for target values to finish updating before saving.", true);
       return false;
     }
     if (!batchForm.reportValidity()) return false;
@@ -312,6 +619,17 @@
         body: JSON.stringify({ data: readPayload() })
       });
       var result = await responseJson(response);
+      var savedIngredients = result.batch && result.batch.data && result.batch.data.ingredients;
+      if (Array.isArray(savedIngredients)) {
+        savedIngredients.forEach(function (ingredient, index) {
+          var targetInput = batchForm.querySelector(
+            "[data-ingredient-index='" + index + "'][data-reading-type='target']"
+          );
+          if (targetInput) targetInput.value = ingredient.target || "";
+        });
+        targetCalculationFailed = false;
+        scheduleBatchPreview();
+      }
       showMessage("Batch report saved for Batch No. " + challanValue("batchNo") + ".", false);
       refreshBatchNavigation(batchForm.dataset.challanId);
       return true;
@@ -323,8 +641,55 @@
     }
   }
 
+  async function generateRecipeFromTargets() {
+    targetCalculationRequestId += 1;
+    window.clearTimeout(targetCalculationTimer);
+    targetCalculationPending = false;
+    targetCalculationFailed = false;
+    var targets = ingredientNames.map(function (name, index) {
+      var input = batchForm.querySelector(
+        "[data-ingredient-index='" + index + "'][data-reading-type='target']"
+      );
+      return { name: name, value: input ? input.value : "" };
+    });
+
+    generateRecipeButton.disabled = true;
+    showMessage("Generating recipe from target weights…", false);
+    try {
+      var response = await fetch("/api/batches/calculate-recipe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          batchSize: batchForm.elements.namedItem("batchSize").value,
+          targets: targets
+        })
+      });
+      var result = await responseJson(response);
+      result.recipes.forEach(function (recipe, index) {
+        var input = batchForm.querySelector(
+          "[data-ingredient-index='" + index + "'][data-reading-type='recipe']"
+        );
+        if (input) input.value = recipe.value;
+      });
+      showMessage(
+        "Recipe per m³ generated from target ÷ batch size. Moisture/absorption corrections were not applied.",
+        false
+      );
+      updateAvailability();
+      scheduleBatchPreview();
+    } catch (error) {
+      showMessage(error.message, true);
+    } finally {
+      generateRecipeButton.disabled = false;
+    }
+  }
+
   function appendIdentity(identity, label, value) {
     var line = document.createElement("div");
+    if (!label) {
+      identity.appendChild(line);
+      return;
+    }
     var strong = document.createElement("b");
     strong.textContent = label + ": ";
     line.appendChild(strong);
@@ -347,6 +712,7 @@
     rows.forEach(function (rowData) {
       var row = document.createElement("tr");
       if (rowData.total) row.className = "batch-total-row";
+      else if (rowData.summary) row.className = "batch-summary-row";
       row.appendChild(makeCell("th", rowData.label, "report-row-label"));
       rowData.values.forEach(function (value) {
         row.appendChild(makeCell("td", value || ""));
@@ -400,14 +766,23 @@
     reportHeader.appendChild(title);
     report.appendChild(reportHeader);
 
+    var identityTop = document.createElement("div");
+    identityTop.className = "batch-report-identity-top";
+    [
+      ["Batch Date", "batchDate"],
+      ["Plant Serial No.", "plantSerialNo"],
+      ["Batch Start Time", "batchStartTime"],
+      ["Batch End Time", "batchEndTime"],
+      ["", ""],
+      ["Batcher Name", "batcherName"]
+    ].forEach(function (entry) {
+      appendIdentity(identityTop, entry[0], entry[1] ? getReportHeaderValue(entry[1], previewRecord) : "");
+    });
+    report.appendChild(identityTop);
+
     var identity = document.createElement("div");
     identity.className = "batch-report-identity";
     [
-      ["Batch Date", "batchDate"],
-      ["Batch Start Time", "batchStartTime"],
-      ["Plant Serial No.", "plantSerialNo"],
-      ["Batch End Time", "batchEndTime"],
-      ["Batcher Name", "batcherName"],
       ["Batch No.", "batchNo"],
       ["Truck Driver", "truckDriver"],
       ["Customer Name", "customerName"],
@@ -428,9 +803,9 @@
     var ingredientRows = [];
     var names = ["Recipe", "Target"];
     for (var actualIndex = 0; actualIndex < actualRowCount; actualIndex += 1) {
-      names.push("Batch " + (actualIndex + 1));
+      names.push("");
     }
-    names.push("Total Act.", "Total Tar.");
+    names.push("Total", "Act.", "Tar.");
     var reportIngredients = previewRecord ? previewRecord.batch.data.ingredients : null;
     names.forEach(function (label, rowIndex) {
       var values = ingredientNames.map(function (name, ingredientIndex) {
@@ -438,13 +813,18 @@
           var ingredient = reportIngredients[ingredientIndex] || {};
           if (rowIndex === 0) return ingredient.recipe || "";
           if (rowIndex === 1) return ingredient.target || "";
-          if (rowIndex < 2 + actualRowCount) return ingredient.actuals[rowIndex - 2] || "";
-          return rowIndex === 2 + actualRowCount ? ingredient.totalActual || "" : ingredient.totalTarget || "";
+          if (rowIndex < 2 + actualRowCount) return (ingredient.actuals || [])[rowIndex - 2] || "";
+          if (rowIndex === 2 + actualRowCount) return "";
+          return rowIndex === 3 + actualRowCount
+            ? ingredient.totalActual || ""
+            : ingredient.totalTarget || "";
         }
+        if (rowIndex === 2 + actualRowCount) return "";
         var input = batchForm.querySelector(
           "[data-ingredient-index='" + ingredientIndex + "'][data-reading-type='" +
           (rowIndex === 0 ? "recipe" : rowIndex === 1 ? "target" :
-            rowIndex < 2 + actualRowCount ? "actual" : rowIndex === 2 + actualRowCount ? "totalActual" : "totalTarget") +
+            rowIndex < 2 + actualRowCount ? "actual" :
+              rowIndex === 3 + actualRowCount ? "totalActual" : "totalTarget") +
           "']" + (rowIndex >= 2 && rowIndex < 2 + actualRowCount
             ? "[data-row-index='" + (rowIndex - 2) + "']"
             : "")
@@ -454,10 +834,11 @@
       ingredientRows.push({
         label: label,
         values: values,
-        total: rowIndex >= 2 + actualRowCount
+        total: rowIndex === 2 + actualRowCount,
+        summary: rowIndex === 3 + actualRowCount || rowIndex === 4 + actualRowCount
       });
     });
-    report.appendChild(makePrintTable(["Reading"].concat(ingredientNames), ingredientRows, true));
+    report.appendChild(makePrintTable([""].concat(ingredientNames), ingredientRows, true));
 
     var correctionSection = document.createElement("section");
     correctionSection.className = "batch-report-corrections";
@@ -468,20 +849,21 @@
     var reportCorrections = previewRecord ? previewRecord.batch.data.corrections : null;
     for (var correctionRow = 0; correctionRow < correctionRowCount; correctionRow += 1) {
       correctionRows.push({
-        label: "Reading " + (correctionRow + 1),
+        label: "",
         values: correctionNames.map(function (name, correctionIndex) {
           if (reportCorrections) {
             var correction = reportCorrections[correctionIndex] || {};
-            return correction.readings[correctionRow] || "";
+            var reading = correction.readings[correctionRow];
+            return correctionReadingValue(reading);
           }
           var input = batchForm.querySelector(
             "[data-correction-index='" + correctionIndex + "'][data-row-index='" + correctionRow + "']"
           );
-          return input ? input.value : "";
+          return correctionReadingValue(input ? input.value : "");
         })
       });
     }
-    correctionSection.appendChild(makePrintTable(["Correction"].concat(correctionNames), correctionRows, true));
+    correctionSection.appendChild(makePrintTable([""].concat(correctionNames), correctionRows, true));
     report.appendChild(correctionSection);
     return report;
   }
@@ -502,6 +884,10 @@
   }
 
   async function refreshBatchNavigation(currentId) {
+    if (isDummyMode) {
+      setBatchNavigation("", "");
+      return;
+    }
     var requestId = ++batchNavigationRequestId;
     var url = "/api/batches/navigation";
     if (currentId) url += "?currentId=" + encodeURIComponent(currentId);
@@ -522,6 +908,7 @@
 
   async function searchBatchPreview(event) {
     event.preventDefault();
+    if (isDummyMode) return;
     var batchNo = batchPreviewSearchInput.value.trim();
     if (!batchNo) {
       batchPreviewSearchMessage.textContent = "Enter a batch number to search.";
@@ -554,6 +941,7 @@
   }
 
   async function openBatchNeighbor(button) {
+    if (isDummyMode) return;
     var challanId = button.dataset.targetId;
     if (!challanId) return;
     var requestId = ++batchPreviewRequestId;
@@ -609,6 +997,25 @@
   }
 
   async function printBatch() {
+    if (isDummyMode) {
+      if (!batchForm.reportValidity()) return;
+      if (targetCalculationPending || targetCalculationFailed) {
+        updateAvailability();
+        return;
+      }
+      if (!hasCompleteRecipe()) {
+        showMessage("Enter a positive batch size and every Recipe per m³ value before printing. Use 0 for unused materials.", true);
+        return;
+      }
+      if (!challanValue("batchNo")) {
+        updateAvailability();
+        return;
+      }
+      buildPrintReport();
+      document.body.classList.add("printing-batch");
+      window.print();
+      return;
+    }
     var saved = await saveBatch();
     if (!saved) return;
     buildPrintReport();
@@ -625,8 +1032,25 @@
   renderBatchPreview();
   refreshBatchNavigation(batchForm.dataset.challanId);
 
-  batchForm.addEventListener("input", scheduleBatchPreview);
-  batchForm.addEventListener("change", scheduleBatchPreview);
+  batchForm.addEventListener("input", function (event) {
+    scheduleBatchPreview();
+    if (event.target.name === "batchSize" || event.target.dataset.readingType === "recipe") {
+      scheduleTargetGeneration();
+    }
+  });
+  selectSavedMixButton.addEventListener("click", openSavedMixPicker);
+  closeSavedMixPickerButton.addEventListener("click", closeSavedMixPicker);
+  savedMixPickerSearch.addEventListener("input", renderSavedMixPickerOptions);
+  savedMixPicker.addEventListener("click", function (event) {
+    if (event.target === savedMixPicker) closeSavedMixPicker();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !savedMixPicker.hidden) closeSavedMixPicker();
+  });
+  batchForm.elements.namedItem("recipeName").addEventListener("change", loadSelectedSavedMix);
+  batchForm.addEventListener("change", function (event) {
+    scheduleBatchPreview();
+  });
   batchPreviewSearchForm.addEventListener("submit", searchBatchPreview);
   batchPreviewCurrentButton.addEventListener("click", showCurrentBatchPreview);
   restoreCurrentBatchPreviewButton.addEventListener("click", showCurrentBatchPreview);
@@ -642,13 +1066,13 @@
       "batchNo", "customer", "site", "driver", "batchQty", "orderedQty",
       "vehicle", "date", "loadingTime", "grade"
     ].includes(event.target.name)) {
-      syncFromChallan();
+      syncFromChallan(event.target.name === "batchQty");
       updateAvailability();
       scheduleBatchPreview();
     }
   });
-  challanForm.addEventListener("change", function () {
-    syncFromChallan();
+  challanForm.addEventListener("change", function (event) {
+    syncFromChallan(event.target.name === "batchQty");
     updateAvailability();
     scheduleBatchPreview();
   });
@@ -657,6 +1081,10 @@
     batchForm.dataset.challanId = challanForm.dataset.recordId || "";
     if (previousId && previousId !== batchForm.dataset.challanId) {
       batchLoadRequestId += 1;
+      targetCalculationRequestId += 1;
+      window.clearTimeout(targetCalculationTimer);
+      targetCalculationPending = false;
+      targetCalculationFailed = false;
       clearBatchReadings();
       batchPreviewRecord = null;
       batchPreviewSearchMessage.textContent = "";
@@ -669,6 +1097,7 @@
   }).observe(challanForm, { attributes: true, attributeFilter: ["data-record-id"] });
 
   saveButton.addEventListener("click", saveBatch);
+  generateRecipeButton.addEventListener("click", generateRecipeFromTargets);
   printButton.addEventListener("click", printBatch);
   window.addEventListener("afterprint", function () {
     document.body.classList.remove("printing-batch");

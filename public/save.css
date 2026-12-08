@@ -21,11 +21,14 @@
 .mix-panel-heading h3, .mix-entry-title { margin: 0; color: #173642; font-size: 18px; }
 .mix-panel-heading span { color: var(--muted); font-size: 13px; }
 .mix-saved-scroll { max-height: 440px; margin-top: 12px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
-.mix-save-table { min-width: 1040px; }
-.mix-save-table td:last-child { min-width: 240px; white-space: normal; }
-.mix-save-table td:last-child, .mix-save-table th:last-child { text-align: center; }
+.mix-save-table { min-width: 1240px; }
+.mix-save-table td:nth-last-child(2) { min-width: 240px; white-space: normal; }
+.mix-save-table td:last-child, .mix-save-table th:last-child { min-width: 170px; text-align: center; }
 .mix-save-table tr.is-selected { background: #edf7f4; }
 .mix-save-table .button { padding: 6px 10px; font-size: 12px; }
+.mix-row-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.mix-filter-form { display: flex; align-items: flex-end; gap: 10px; margin-top: 16px; }
+.mix-filter-form .field { flex: 1; }
 .mix-load-more-message { min-height: 18px; margin: 10px 0 0; color: var(--muted); font-size: 13px; text-align: center; }
 .mix-create-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 168px; margin-top: 22px; padding: clamp(20px, 4vw, 30px); border: 1px solid #cfe0df; border-radius: 14px; background: linear-gradient(135deg, #f3faf8, #f9fbfb); }
 .mix-create-panel h3, .mix-locator-panel h3 { margin: 0 0 6px; color: #173642; font-size: 20px; }
@@ -66,4 +69,5 @@
   .mix-create-panel { grid-template-columns: 1fr; }
   .mix-create-button { width: 100%; }
   .mix-locator-form { align-items: stretch; flex-direction: column; }
+  .mix-filter-form { align-items: stretch; flex-direction: column; }
 }

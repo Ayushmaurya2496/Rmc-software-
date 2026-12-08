@@ -47,6 +47,8 @@ const viewChallan = Object.assign({
   pourLocation: "",
   remarks: ""
 }, typeof challan !== "undefined" && challan && typeof challan === "object" ? challan : {});
+const isDummyDelivery = Boolean(typeof dummyMode !== "undefined" && dummyMode);
+const deliveryType = typeof dummyType !== "undefined" && dummyType === "bmc" ? "bmc" : "commercial";
 %>
 <!doctype html>
 <html lang="en">
@@ -54,7 +56,7 @@ const viewChallan = Object.assign({
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f7f8">
-  <title>Delivery Challan | <%= viewCompany.name %></title>
+  <title><%= isDummyDelivery ? "Dummy Delivery" : "Delivery Challan" %> | <%= viewCompany.name %></title>
   <link rel="stylesheet" href="/challn.css">
 </head>
 <body>
@@ -73,16 +75,21 @@ const viewChallan = Object.assign({
     </div>
     <div class="top-actions">
       <a class="button button-secondary home-link" href="/">Home</a>
-      <a class="button button-secondary home-link" href="/challans">Preview challans</a>
-      <button class="button button-primary" type="button" id="issueButton">Issue &amp; Print</button>
+      <% if (isDummyDelivery) { %>
+        <a class="button button-secondary home-link" href="/issue-challan">Delivery Challan</a>
+      <% } else { %>
+        <a class="button button-secondary home-link" href="/challans">Preview challans</a>
+        <a class="button button-secondary home-link" href="/dummy-delivery">Dummy Delivery</a>
+      <% } %>
+      <button class="button button-primary" type="button" id="issueButton"><%= isDummyDelivery ? "Print challan" : "Issue & Print" %></button>
     </div>
   </header>
 
   <main>
     <div class="page-heading">
       <div>
-        <h1>Delivery challan</h1>
-        <p>Enter dispatch details and print a signature-ready challan.</p>
+        <h1><%= isDummyDelivery ? "Dummy Delivery" : "Delivery challan" %></h1>
+        <p><%= isDummyDelivery ? "Fill in sample dispatch details and print the challan or batch report. Dummy data is never saved." : "Enter dispatch details and print a signature-ready challan." %></p>
         <div class="challan-navigation" aria-label="Challan navigation">
           <button class="button button-secondary" type="button" id="previousChallanButton" aria-label="Previous challan" title="Previous challan" disabled>
             <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -96,7 +103,7 @@ const viewChallan = Object.assign({
             Next
             <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m7.5 4 6 6-6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <button class="button button-delete" type="button" id="deleteChallanButton" title="Delete the open challan" disabled>
+          <button class="button button-delete" type="button" id="deleteChallanButton" title="Delete the open challan" disabled <%= isDummyDelivery ? "hidden" : "" %>>
             <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2m2 0-.7 10H6.7L6 6m2.5 3v4m3-4v4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Delete
           </button>
@@ -106,7 +113,7 @@ const viewChallan = Object.assign({
     </div>
 
     <div class="workspace">
-      <form class="editor" id="challanForm" data-record-id="<%= recordId || '' %>" data-status="<%= status || 'Draft' %>">
+      <form class="editor" id="challanForm" data-record-id="<%= recordId || '' %>" data-status="<%= status || 'Draft' %>" data-dummy-mode="<%= isDummyDelivery ? 'true' : 'false' %>" data-delivery-type="<%= deliveryType %>">
         <p class="form-message" id="formMessage" role="status" aria-live="polite"></p>
         <fieldset class="challan-fields" id="challanFields">
         <section class="form-card">
@@ -114,8 +121,23 @@ const viewChallan = Object.assign({
             <span class="section-number">01</span>
             <div><h2>Customer &amp; document</h2><p>Identify the customer, site, and challan.</p></div>
           </div>
+          <% if (isDummyDelivery) { %>
+          <div class="fields dummy-key-fields" aria-label="Dummy challan key details">
+            <div class="field"><label for="dummyDate">Date</label><input id="dummyDate" data-dummy-mirror="date" type="date" value="<%= viewChallan.date %>"></div>
+            <div class="field"><label for="dummyBatchNo">Batch No.</label><input id="dummyBatchNo" data-dummy-mirror="batchNo" value="<%= viewChallan.batchNo %>"></div>
+            <div class="field"><label for="dummyChallanNo">Challan No.</label><input id="dummyChallanNo" data-dummy-mirror="challanNo" value="<%= viewChallan.challanNo %>"></div>
+            <div class="field"><label for="dummyCustomer">Name</label><input id="dummyCustomer" data-dummy-mirror="customer" value="<%= viewChallan.customer %>"></div>
+            <div class="field"><label for="dummySite">Site name</label><input id="dummySite" data-dummy-mirror="site" value="<%= viewChallan.site %>"></div>
+            <div class="field"><label for="dummyVehicle">Vehicle no.</label><input id="dummyVehicle" data-dummy-mirror="vehicle" value="<%= viewChallan.vehicle %>"></div>
+            <div class="field"><label for="dummyGrade">Grade</label><input id="dummyGrade" data-dummy-mirror="grade" value="<%= viewChallan.grade %>"></div>
+            <div class="field"><label for="dummyBatchQty">m³</label><input id="dummyBatchQty" data-dummy-mirror="batchQty" type="number" min="0" step="0.01" value="<%= viewChallan.batchQty %>"></div>
+            <div class="field"><label for="dummyArrival">Arrival time (site)</label><input id="dummyArrival" data-dummy-mirror="siteArrival" type="time" value="<%= viewChallan.siteArrival %>"></div>
+            <div class="field"><label for="dummyExit">Exit time (site)</label><input id="dummyExit" data-dummy-mirror="siteExit" type="time" value="<%= viewChallan.siteExit %>"></div>
+            <div class="field"><label for="dummyDriver">Driver name</label><input id="dummyDriver" data-dummy-mirror="driver" value="<%= viewChallan.driver %>"></div>
+          </div>
+          <% } %>
           <div class="fields">
-            <div class="field field-wide"><label for="challanNo">Challan number</label><input id="challanNo" name="challanNo" value="<%= viewChallan.challanNo %>" required><small class="field-hint">Generated from the latest saved number when you click New challan.</small></div>
+            <div class="field field-wide"><label for="challanNo">Challan number</label><input id="challanNo" name="challanNo" value="<%= viewChallan.challanNo %>" required><small class="field-hint"><%= isDummyDelivery ? "Enter a sample challan number; it will not be registered." : "Generated from the latest saved number when you click New challan." %></small></div>
             <div class="field field-wide"><label for="batchNo">Batch No</label><input id="batchNo" name="batchNo" value="<%= viewChallan.batchNo %>"></div>
             <div class="field"><label for="customer">Customer / To</label><input id="customer" name="customer" list="customerSuggestions" value="<%= viewChallan.customer %>" required><datalist id="customerSuggestions"></datalist></div>
             <div class="field"><label for="date">Date</label><input id="date" name="date" type="date" value="<%= viewChallan.date %>" required></div>
@@ -185,22 +207,27 @@ const viewChallan = Object.assign({
             <div class="field field-wide"><label for="overrideToken">Approval key</label><input id="overrideToken" type="password" autocomplete="off"></div>
           </div>
         </section>
+        <div class="delivery-type-selector" aria-label="Delivery type">
+          <button class="button button-secondary delivery-type-button <%= deliveryType === 'commercial' ? 'is-selected' : '' %>" type="button" data-delivery-type="commercial" aria-pressed="<%= deliveryType === 'commercial' %>">Commercial</button>
+          <button class="button button-secondary delivery-type-button <%= deliveryType === 'bmc' ? 'is-selected' : '' %>" type="button" data-delivery-type="bmc" aria-pressed="<%= deliveryType === 'bmc' %>">BMC</button>
+          <span id="deliveryTypeMessage" role="status"><%= deliveryType === "bmc" ? "BMC selected." : "Commercial selected." %></span>
+        </div>
         <div class="form-footer-actions">
-          <button class="button button-save" type="button" id="saveChallanButton" aria-live="polite">
+          <button class="button button-save" type="button" id="saveChallanButton" aria-live="polite" <%= isDummyDelivery ? "hidden" : "" %>>
             <span class="save-spinner" aria-hidden="true"></span>
             <svg class="save-check" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m4 10 4 4 8-8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span class="save-button-label">Save challan</span>
           </button>
           <button class="button button-primary" type="button" id="printButton">
             <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M6 7V3h8v4M5 14H3V8h14v6h-2M6 12h8v5H6zM14 10h1" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-            Save / Print PDF
+            <%= isDummyDelivery ? "Print PDF" : "Save / Print PDF" %>
           </button>
           <button class="button button-edit" type="button" id="editChallanButton" hidden>Edit</button>
         </div>
       </form>
 
       <section class="preview-card" aria-label="Live challan preview">
-        <div class="preview-lookup" aria-labelledby="previewLookupTitle">
+        <div class="preview-lookup" aria-labelledby="previewLookupTitle" <%= isDummyDelivery ? "hidden" : "" %>>
           <div class="preview-lookup-title" id="previewLookupTitle">View challan</div>
           <div class="preview-lookup-grid">
             <div class="preview-current-batch">
@@ -222,7 +249,7 @@ const viewChallan = Object.assign({
           <strong>Print preview</strong>
           <div class="preview-toolbar-actions">
             <span>A4 · Portrait</span>
-            <div class="preview-quick-nav" role="group" aria-label="Challan navigation">
+            <div class="preview-quick-nav" role="group" aria-label="Challan navigation" <%= isDummyDelivery ? "hidden" : "" %>>
               <button class="button button-secondary" type="button" id="previewPreviousChallanButton" aria-label="Previous challan" title="Previous challan" disabled>
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 Previous
@@ -316,6 +343,70 @@ const viewChallan = Object.assign({
               <div class="authorized"><span data-company-field="name"><%= viewCompany.name %></span><span>(Authorised Signatory)</span></div>
             </div>
             </article>
+            <article class="bmc-challan" id="bmcPreviewDocument" aria-label="BMC delivery challan preview" hidden>
+              <div class="bmc-page-frame">
+                <header class="bmc-header">
+                  <img src="<%= viewCompany.logo %>" alt="<%= viewCompany.name %> logo">
+                  <div class="bmc-company">
+                    <h2><%= viewCompany.name %></h2>
+                    <p><b>Office Add. :</b> C-501, Shalini Complex, Bldg. No. 2, Garden City, Deepak Hospital Road, Bhayander (E), Thane-401 105.</p>
+                    <p><b>Plant Add. :</b> CTS No. 45/2 &amp; 50/1, Near Ramdev Flim City, Maljipada, Western Express Highway, Thane - 401 208.</p>
+                    <p>Contact No. : 7777092352</p>
+                    <p>Email ID : skylandrmcinfra@gmail.com</p>
+                  </div>
+                </header>
+                <div class="bmc-document-title">RMC Mix Delivery Challan</div>
+                <section class="bmc-identification">
+                  <div class="bmc-identification-box">
+                    <div class="bmc-identification-line"><span>Name of Client :-</span><strong data-bmc-field="customer"></strong></div>
+                    <div class="bmc-identification-line"><span>Site Address and work code :</span><strong data-bmc-field="siteAddress"></strong></div>
+                  </div>
+                  <div class="bmc-identification-box">
+                    <div class="bmc-identification-line"><span>Challan No:-</span><strong data-bmc-field="challanNo"></strong></div>
+                    <div class="bmc-identification-line"><span>Date :-</span><strong data-bmc-field="date"></strong></div>
+                  </div>
+                </section>
+                <div class="bmc-work-line"><span>Name of work :-</span><strong data-bmc-field="work"></strong></div>
+                <section class="bmc-details">
+                  <div class="bmc-details-column">
+                    <div class="bmc-detail-line"><span>Pouring location :-</span><strong data-bmc-field="pourLocation"></strong></div>
+                    <div class="bmc-detail-line"><span>Name of driver :-</span><strong data-bmc-field="driver"></strong></div>
+                    <div class="bmc-detail-line"><span>Transit mixer vehicle no:-</span><strong data-bmc-field="vehicle"></strong></div>
+                    <div class="bmc-detail-line"><span>Grade of concrete:-</span><strong data-bmc-field="grade"></strong></div>
+                    <div class="bmc-detail-line"><span>Mix Code :-</span><strong data-bmc-field="mixCode"></strong></div>
+                    <div class="bmc-detail-line"><span>Grade/Type of Cement :-</span><strong data-bmc-field="cement"></strong></div>
+                    <div class="bmc-detail-line"><span>Slump at plant :-</span><strong data-bmc-field="slumpPlant"></strong></div>
+                    <div class="bmc-detail-line"><span>Type of admixture used :-</span><strong data-bmc-field="admixtureType"></strong></div>
+                    <div class="bmc-detail-line"><span>Name of Mineral admixture :-</span><strong data-bmc-field="mineralAdmixture"></strong></div>
+                    <div class="bmc-detail-line"><span>Name of admixture used:-</span><strong data-bmc-field="admixtureName"></strong></div>
+                    <div class="bmc-detail-line"><span>Minimum cement content :-</span><strong data-bmc-field="minCement"></strong></div>
+                    <div class="bmc-detail-line"><span>Maximum water cement ratio :-</span><strong data-bmc-field="wcRatio"></strong></div>
+                    <div class="bmc-detail-line"><span>Max. size of aggregate :-</span><strong data-bmc-field="maxAgg"></strong></div>
+                    <div class="bmc-detail-line"><span>RMC Plant exit time :-</span><strong data-bmc-field="plantExit"></strong></div>
+                  </div>
+                  <div class="bmc-details-column bmc-details-right">
+                    <div class="bmc-detail-line"><span>Design initial setting time :-</span><strong data-bmc-field="settingTime"></strong></div>
+                    <div class="bmc-detail-line"><span>Total quantity ordered :-</span><strong><span data-bmc-field="orderedQty"></span> m<sup>3</sup></strong></div>
+                    <div class="bmc-detail-line"><span>Quantity in this batch :</span><strong><span data-bmc-field="batchQty"></span> m<sup>3</sup></strong></div>
+                    <div class="bmc-detail-line"><span>Cumulative qty supplied :-</span><strong><span data-bmc-field="cumulativeQty"></span></strong></div>
+                    <div class="bmc-detail-line bmc-emphasis"><span>*Temperature at site :-</span><strong data-bmc-field="temperature"></strong></div>
+                    <div class="bmc-detail-line bmc-emphasis"><span>*Site reaching time:-</span><strong data-bmc-field="siteArrival"></strong></div>
+                    <div class="bmc-detail-line bmc-emphasis"><span>*Site exit time:-</span><strong data-bmc-field="siteExit"></strong></div>
+                    <div class="bmc-detail-line bmc-emphasis"><span>Site contact person no :-</span><strong data-bmc-field="siteContact"></strong></div>
+                    <div class="bmc-detail-line bmc-emphasis"><span>*Slump at site :-</span><strong data-bmc-field="slumpSite"></strong></div>
+                    <div class="bmc-detail-line bmc-emphasis"><span>*Site pouring time :-</span><strong data-bmc-field="pourTime"></strong></div>
+                    <div class="bmc-detail-line"><span>Extra Water / Admix added by Supplier</span><strong data-bmc-field="supplierAddition"></strong></div>
+                    <div class="bmc-detail-line"><span>Extra Water / Admix added by Purchaser</span><strong data-bmc-field="buyerAddition"></strong></div>
+                  </div>
+                </section>
+                <div class="bmc-safety-note"><b>Safety Precaution:</b> It is dangerous to have direct contact of body/skin with wet concrete which may burn skin. Wear protective clothes to avoid injury in case of direct contact of concrete with skin; wash affected area with water immediately.</div>
+                <footer class="bmc-signatures">
+                  <div>Signature and designation of<br>receiver (At Site)</div>
+                  <div aria-hidden="true"></div>
+                  <div>Name, Signature and designation of<br>quality control Engineer at RMC plant</div>
+                </footer>
+              </div>
+            </article>
           </div>
         </div>
         <div class="print-note">To create a PDF, choose <b>Save as PDF</b> in your browser’s print dialog.</div>
@@ -327,7 +418,7 @@ const viewChallan = Object.assign({
         <span class="section-number">04</span>
         <div>
           <h2 id="batchSectionTitle">Generate batch report</h2>
-          <p>Batch number and dispatch details are linked to the challan currently open above.</p>
+          <p><%= isDummyDelivery ? "Enter a sample Batch No. above, then complete the recipe to print a batch report. Nothing is saved." : "Batch number and dispatch details are linked to the challan currently open above." %></p>
         </div>
       </div>
       <div class="batch-layout">
@@ -355,14 +446,36 @@ const viewChallan = Object.assign({
             <div class="field"><label for="totalOrderedQty">Total ordered quantity (m³)</label><input id="totalOrderedQty" name="totalOrderedQty" readonly></div>
             <div class="field"><label for="batchTruckNo">Truck no.</label><input id="batchTruckNo" name="truckNo" readonly></div>
             <div class="field"><label for="withThisLoad">With this load (m³)</label><input id="withThisLoad" name="withThisLoad" readonly></div>
-            <div class="field"><label for="batchSize">Batch size (m³)</label><input id="batchSize" name="batchSize" inputmode="decimal"></div>
+            <div class="field"><label for="batchSize">Batch size (m³)</label><input id="batchSize" name="batchSize" inputmode="decimal"><small>Auto-filled from the production quantity table when available; otherwise enter it manually.</small></div>
           </div>
         </section>
 
         <section class="form-card">
           <div class="section-heading">
             <span class="section-number">B</span>
-            <div><h3>Recipe, target &amp; actual readings</h3><p>Enter the values shown on the plant batch report. Totals are manual; no unverified formula is applied.</p></div>
+            <div><h3>Recipe, target &amp; actual readings</h3><p>Generate Recipe per m³ from target weights and batch size. Other totals remain manual.</p></div>
+          </div>
+          <div class="batch-calculation-actions">
+            <button class="button button-secondary" type="button" id="selectSavedMixButton">Select Mix</button>
+            <button class="button button-secondary" type="button" id="generateRecipeButton">Generate Recipe from Target</button>
+            <span>Recipe = Target ÷ Batch size. Moisture/absorption corrections are not applied; recorded correction readings remain unchanged.</span>
+          </div>
+          <div class="saved-mix-picker" id="savedMixPicker" hidden>
+            <section class="saved-mix-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="savedMixPickerTitle">
+              <div class="saved-mix-picker-heading">
+                <div>
+                  <h3 id="savedMixPickerTitle">Select a Mix design</h3>
+                  <p>Choose a saved design to fill the batch recipe fields.</p>
+                </div>
+                <button class="button button-secondary" type="button" id="closeSavedMixPicker" aria-label="Close Mix design selector">Close</button>
+              </div>
+              <div class="field">
+                <label for="savedMixPickerSearch">Filter Mix designs</label>
+                <input id="savedMixPickerSearch" type="search" maxlength="120" placeholder="Search Mix, party, address, or date">
+              </div>
+              <p class="saved-mix-picker-message" id="savedMixPickerMessage" role="status" aria-live="polite">Loading saved Mix designs…</p>
+              <div class="saved-mix-picker-list" id="savedMixPickerList"></div>
+            </section>
           </div>
           <div class="batch-table-scroll">
             <table class="batch-entry-table">
@@ -375,7 +488,7 @@ const viewChallan = Object.assign({
         <section class="form-card">
           <div class="section-heading">
             <span class="section-number">C</span>
-            <div><h3>Moisture &amp; component corrections</h3><p>Enter plant readings as shown; values are stored as entered.</p></div>
+            <div><h3>Moisture &amp; component corrections</h3><p>Fields default to 0.0; change them only when the plant report has a correction reading.</p></div>
           </div>
           <div class="batch-table-scroll">
             <table class="batch-correction-table">
@@ -386,12 +499,12 @@ const viewChallan = Object.assign({
         </section>
 
         <div class="form-footer-actions batch-footer-actions">
-          <button class="button button-save" type="button" id="saveBatchButton">Save batch</button>
-          <button class="button button-primary" type="button" id="printBatchButton">Save / Print batch report</button>
+          <button class="button button-save" type="button" id="saveBatchButton" <%= isDummyDelivery ? "hidden" : "" %>>Save batch</button>
+          <button class="button button-primary" type="button" id="printBatchButton"><%= isDummyDelivery ? "Print batch report" : "Save / Print batch report" %></button>
         </div>
         </form>
         <section class="preview-card batch-preview-card" aria-label="Live batch report preview">
-          <div class="preview-lookup" aria-labelledby="batchPreviewLookupTitle">
+          <div class="preview-lookup" aria-labelledby="batchPreviewLookupTitle" <%= isDummyDelivery ? "hidden" : "" %>>
             <div class="preview-lookup-title" id="batchPreviewLookupTitle">View batch</div>
             <div class="preview-lookup-grid">
               <div class="preview-current-batch">
@@ -413,7 +526,7 @@ const viewChallan = Object.assign({
             <strong>Print preview</strong>
             <div class="preview-toolbar-actions">
               <span>A4 · Landscape</span>
-              <div class="preview-quick-nav" role="group" aria-label="Batch navigation">
+              <div class="preview-quick-nav" role="group" aria-label="Batch navigation" <%= isDummyDelivery ? "hidden" : "" %>>
                 <button class="button button-secondary" type="button" id="batchPreviewPreviousButton" aria-label="Previous batch" title="Previous batch" disabled>
                   <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   Previous
@@ -444,6 +557,7 @@ const viewChallan = Object.assign({
   <article id="batchPrintDocument" aria-label="Printable batch report" style="display:none"></article>
 
   <script src="/challan.js" defer></script>
+  <script src="/batch-size-lookup.js" defer></script>
   <script src="/batch.js" defer></script>
 </body>
 </html>

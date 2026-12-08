@@ -79,6 +79,10 @@
     .button-edit:hover { border-color: #173a59; background: #1d496d; }
     .button-new-challan, .button-current-challan { border-color: #1b4367; background: #24577f; color: #fff; text-decoration: none; }
     .button-new-challan:hover, .button-current-challan:hover { border-color: #173a59; background: #1d496d; }
+    .delivery-type-selector { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .delivery-type-selector [role="status"] { color: var(--muted); font-size: 12px; }
+    .delivery-type-button.is-selected { border-color: #1b4367; background: #24577f; color: #fff; }
+    .delivery-type-button.is-selected:hover { border-color: #173a59; background: #1d496d; }
     .button-delete { border-color: #b83434; background: #b83434; color: #fff; }
     .button-delete:hover { border-color: #972b2b; background: #972b2b; }
     .challan-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
@@ -155,6 +159,7 @@
     .section-heading h2 { margin: 0; font-size: 16px; }
     .section-heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
     .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
+    .dummy-key-fields { margin-bottom: 18px; }
     .field { min-width: 0; position: relative; }
     .field-wide { grid-column: 1 / -1; }
     label { display: block; margin-bottom: 6px; color: #455660; font-size: 12px; font-weight: 700; }
@@ -282,6 +287,65 @@
       font-size: clamp(6px, .58vw, 8px);
     }
 
+    .paper-sheet .bmc-challan {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      min-width: 0;
+      margin: 0;
+      padding: 2.6% 2.5% 0 7.45%;
+      aspect-ratio: auto;
+      overflow: hidden;
+      background: #fff;
+      color: #111;
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: clamp(7px, .75vw, 10px);
+      line-height: 1.15;
+    }
+
+    .bmc-page-frame {
+      display: grid;
+      width: 100%;
+      height: 77.7%;
+      grid-template-rows: 18.6% 2.2% 6.5% 3% 53.7% 5.8% 10.2%;
+      border: 1px solid #222;
+    }
+    .bmc-header {
+      display: grid;
+      grid-template-columns: 19% minmax(0, 1fr);
+      align-items: center;
+      border-bottom: 1px solid #222;
+      text-align: center;
+    }
+    .bmc-header img { width: 90%; height: 94%; margin: auto; object-fit: contain; }
+    .bmc-company { padding: 1% 2% 0 0; }
+    .bmc-company h2 { position: relative; left: -11.73%; margin: 0 0 .45em; font-family: "Times New Roman", Times, serif; font-size: 2.1em; font-weight: 700; }
+    .bmc-company p { margin: .22em 0; font-family: "Times New Roman", Times, serif; font-weight: 400; }
+    .bmc-company p b { font-family: "Times New Roman", Times, serif; font-weight: 700; }
+    .bmc-document-title { align-self: center; font-family: Arial, Helvetica, sans-serif; text-align: center; font-weight: 700; }
+    .bmc-identification { display: grid; grid-template-columns: 1fr 1fr; gap: 5.5%; padding: 0 1.5%; }
+    .bmc-identification-box { display: grid; align-content: center; min-width: 0; padding: 0 2%; border: 1px solid #222; }
+    .bmc-identification-line { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.5%; align-items: start; }
+    .bmc-identification-line strong { min-width: 0; font-weight: 700; }
+    .bmc-identification-box:nth-child(2) .bmc-identification-line strong { font-weight: 400; }
+    .bmc-identification-box:first-child .bmc-identification-line strong[data-bmc-field="siteAddress"] { font-weight: 400; }
+    .bmc-identification-box:nth-child(2) .bmc-identification-line strong[data-bmc-field="challanNo"] { font-weight: 700; }
+    .bmc-work-line { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 1.5%; align-items: center; margin: .6mm 1.5% 0; padding: 0 1%; border: 1px solid #222; }
+    .bmc-details { display: grid; grid-template-columns: 1fr 1fr; gap: 5.5%; min-height: 0; padding: 0 1.5%; }
+    .bmc-details-column { display: flex; min-width: 0; flex-direction: column; justify-content: space-between; padding: 1% 0; }
+    .bmc-detail-line { display: grid; min-height: 6.2%; grid-template-columns: minmax(0, 1fr) 34%; gap: 1.5%; align-items: center; padding: .5mm 2%; border: 1px solid #222; line-height: 1.1; }
+    .bmc-detail-line span { min-width: 0; }
+    .bmc-detail-line strong { min-width: 0; font-weight: 400; overflow-wrap: anywhere; }
+    .bmc-details-right .bmc-detail-line { grid-template-columns: minmax(0, 1fr) 26%; }
+    .bmc-details-right .bmc-detail-line:nth-child(5) { margin-top: 7%; }
+    .bmc-detail-line.bmc-emphasis { font-weight: 700; }
+    .bmc-detail-line.bmc-emphasis strong { font-weight: 700; }
+    .bmc-safety-note { align-self: stretch; padding: 1mm 1.5%; line-height: 1.1; }
+    .bmc-signatures { display: grid; grid-template-columns: 1.2fr .3fr 1fr; border-top: 1px solid #222; text-align: center; font-weight: 700; }
+    .bmc-signatures > div { display: grid; place-content: end center; padding: 0 2% 1.5%; }
+    .bmc-signatures > div + div { border-left: 1px solid #222; }
+
     .paper-sheet .challan-header { height: 18.4%; min-height: 0; }
     .paper-sheet .challan-logo { max-height: 66%; }
     .paper-sheet .company-details { top: 5.7%; }
@@ -401,6 +465,18 @@
       text-align: center;
       font-size: 11px;
     }
+    .batch-calculation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: -4px 0 12px; }
+    .batch-calculation-actions span { color: var(--muted); font-size: 11px; }
+    .saved-mix-picker:not([hidden]) { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(13 27 33 / 62%); }
+    .saved-mix-picker-dialog { display: grid; width: min(900px, 100%); max-height: 86vh; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 14px; padding: clamp(18px, 3vw, 28px); overflow: hidden; border: 1px solid #dce7e8; border-radius: 14px; background: #fff; box-shadow: 0 24px 70px rgb(0 0 0 / 24%); }
+    .saved-mix-picker-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+    .saved-mix-picker-heading h3 { margin: 0 0 5px; color: #173642; font-size: 21px; }
+    .saved-mix-picker-heading p, .saved-mix-picker-message { margin: 0; color: var(--muted); font-size: 13px; }
+    .saved-mix-picker-list { display: grid; min-height: 0; gap: 8px; overflow-y: auto; }
+    .saved-mix-choice { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: #173642; text-align: left; cursor: pointer; }
+    .saved-mix-choice:hover, .saved-mix-choice:focus-visible { border-color: var(--brand); background: #f3faf8; outline: none; }
+    .saved-mix-choice-title { font-weight: 700; }
+    .saved-mix-choice-meta, .saved-mix-choice-materials { color: var(--muted); font-size: 12px; line-height: 1.45; }
     .batch-correction-table { min-width: 1370px; }
     .batch-correction-table th:first-child, .batch-correction-table td:first-child {
       position: sticky;
@@ -435,16 +511,24 @@
     }
     .batch-report-header .batch-system img { display: block; width: 25mm; height: 13mm; object-fit: contain; object-position: left center; }
     .batch-report-header .batch-system span { font-size: 5pt; line-height: 1.1; }
-    .batch-report-identity {
+    .batch-report-identity-top {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 2mm 5mm;
-      margin-bottom: 4mm;
+      margin-bottom: 2mm;
       padding: 2mm 0;
       border-top: 1px solid #111;
       border-bottom: 1px solid #111;
     }
-    .batch-report-identity div { min-width: 0; overflow-wrap: anywhere; }
+    .batch-report-identity {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2mm 5mm;
+      margin-bottom: 4mm;
+      padding: 2mm 0;
+      border-bottom: 1px solid #111;
+    }
+    .batch-report-identity-top div, .batch-report-identity div { min-width: 0; overflow-wrap: anywhere; }
     .batch-report table { width: 100%; border-collapse: collapse; table-layout: fixed; }
     .batch-report th, .batch-report td {
       padding: 1.2mm .5mm;
@@ -453,8 +537,9 @@
       overflow-wrap: anywhere;
     }
     .batch-report th { border-bottom: 1px solid #111; font-weight: 700; }
-    .batch-report .report-row-label { width: 22mm; text-align: left; font-weight: 700; }
+    .batch-report .report-row-label { width: 13mm; text-align: left; font-weight: 700; }
     .batch-report .batch-total-row { border-top: 1px solid #111; font-weight: 700; }
+    .batch-report .batch-summary-row { font-weight: 700; }
     .batch-report-corrections { margin-top: 4mm; }
     .batch-report-corrections h3 { margin: 2mm 0; font-size: 9pt; }
     .batch-report-corrections th, .batch-report-corrections td { padding: 1mm .4mm; }
@@ -490,12 +575,14 @@
       .batch-footer-actions { flex-direction: column; }
     }
     @page { size: A4 portrait; margin: 0; }
+    @page bmcChallanPage { size: A4 portrait; margin: 0; }
     @page batchReportPage { size: A4 landscape; margin: 6mm; }
     @media print {
       html, body { width: 100%; margin: 0; background: #fff; }
       body:not(.printing-batch) .topbar, body:not(.printing-batch) main,
       body:not(.printing-batch) .preview-toolbar, body:not(.printing-batch) .print-note { display: none !important; }
       body:not(.printing-batch) #printDocument { display: block !important; }
+      body.printing-bmc #printDocument { page: bmcChallanPage; }
       body.printing-batch #batchPrintDocument { display: block !important; page: batchReportPage; }
       body.printing-batch #printDocument, body.printing-batch .topbar,
       body.printing-batch main { display: none !important; }
@@ -514,6 +601,20 @@
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
+      .bmc-challan {
+        width: 210mm;
+        height: 297mm;
+        min-width: 0;
+        margin: 0;
+        padding: 7.8mm 5.3mm 0 15.7mm;
+        overflow: hidden;
+        font-size: 8.5pt;
+        line-height: 1.15;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .bmc-page-frame { height: 230.5mm; grid-template-rows: 18.6% 2.2% 6.5% 3% 53.7% 5.8% 10.2%; }
+      .bmc-detail-line { min-height: 6.2%; }
       .challan-header { height: 43.65mm; min-height: 0; }
       .challan-logo { max-height: 29mm; }
       .challan-title { bottom: 2mm; }

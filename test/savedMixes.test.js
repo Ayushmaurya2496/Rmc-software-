@@ -17,6 +17,7 @@ function validPayload() {
     date: "2026-04-04",
     time: "09:35",
     mixName: "M30 Pump",
+    standardBatchSize: "1.000",
     materials
   };
 }
@@ -27,9 +28,21 @@ test("parses a structured saved Mix with all supported materials", () => {
   assert.equal(result.ok, true);
   assert.equal(result.data.party, "Party A");
   assert.equal(result.data.normalizedName, "m30 pump");
+  assert.equal(result.data.standardBatchSize, "1.000");
   assert.equal(result.data.materials.length, INGREDIENTS.length);
   assert.deepEqual(result.data.materials[0], { name: "R/SAND", value: "125.5" });
   assert.deepEqual(result.data.materials.slice(1).map((material) => material.name), INGREDIENTS.slice(1));
+});
+
+test("defaults the standard batch size and rejects non-positive values", () => {
+  const payload = validPayload();
+  delete payload.standardBatchSize;
+  assert.equal(parseSavedMix(payload).data.standardBatchSize, "1.000");
+
+  payload.standardBatchSize = "0";
+  const result = parseSavedMix(payload);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.standardBatchSize, /positive batch size/);
 });
 
 test("rejects incomplete Mix details and invalid material readings", () => {
@@ -65,5 +78,6 @@ test("saved Mixes use a separate collection and validate the structured schema",
   assert.equal(mix.validateSync(), undefined);
   assert.equal(SavedMix.collection.name, "savedmixes");
   assert.equal(SavedMix.schema.path("driver"), undefined);
+  assert.ok(SavedMix.schema.path("standardBatchSize"));
   assert.ok(SavedMix.schema.path("materials"));
 });
